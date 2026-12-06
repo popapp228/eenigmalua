@@ -1,0 +1,662 @@
+================================================================================
+                    ПОЛНЫЙ СПРАВОЧНИК API СКРИПТОВ
+================================================================================
+
+СОДЕРЖАНИЕ
+--------------------------------------------------------------------------------
+ 1.  client        — колбэки и события
+ 2.  menu          — меню
+ 3.  settings      — настройки (публичные)
+ 4.  ui            — создание своих контролов
+ 5.  render        — рисование
+ 6.  entitylist    — сущности (Entity/Player/Weapon)
+ 7.  cache         — ESP-снапшоты
+ 8.  cmd           — команда пользователя
+ 9.  engine        — движок, карта, вью-углы
+10.  globals       — время, кадры, тики
+11.  common        — дата, map data
+12.  input         — клавиши/мышь (VK-коды)
+13.  trace         — трассировка (лучи)
+14.  utils         — математика, таймеры
+15.  database      — сохранение JSON между сессиями
+16.  file          — файлы в папке scripts
+17.  sound         — звуки (.wav)
+18.  cvar          — консольные переменные
+19.  schema        — рефлексия классов игры
+20.  panorama      — Panorama UI (JS)
+21.  ПРИМЕРЫ ГОТОВЫХ СКРИПТОВ
+     21.1 Triggerbot
+     21.2 Hit Marker
+     21.3 Damage Marker
+     21.4 ESP
+     21.5 Menu Image
+     21.6 Grenade Tracker
+     21.7 Remove Menu Ads
+
+================================================================================
+1. CLIENT — КОЛБЭКИ И СОБЫТИЯ
+================================================================================
+
+client.set_callback(name, fn)
+    Регистрирует колбэк. Известные имена:
+      "on_paint"             — каждый кадр отрисовки (draw thread)
+      "on_createmove_start"  — начало создания команды (до фич чита)
+      "on_createmove_end"    — конец создания команды (после фич)
+      "on_frame_stage"       — стадии кадра (stage == frame_stage.RENDER_END и т.п.)
+      "on_unload"            — выгрузка скрипта
+      "unload"               — альтернативное имя для очистки (встречается в примерах)
+
+client.add_event_callback(event_name, fn)
+    Подписка на игровые события. Известные:
+      "bullet_impact"   — попадание пули (x/y/z импакта)
+      "player_hurt"     — игрок получил урон
+      "player_death"    — игрок умер
+    Объект события e:
+      e:get_pawn("userid" | "attacker")  -> Player|nil
+      e:get_float("x"/"y"/"z")           -> number
+      e:get_int("dmg_health")            -> integer
+
+client.log(msg)
+    Логирует строку в консоль/лог клиента.
+
+ВАЖНО:
+  - on_paint НЕ для рисования в event-колбэках.
+  - Паттерн: событие -> записать в таблицу -> on_paint рисует.
+
+================================================================================
+2. MENU — МЕНЮ
+================================================================================
+
+menu.is_open()                -> boolean   Меню открыто?
+menu.set_open(open)                         Открыть/закрыть (не чаще 250 мс)
+menu.get_position()           -> x, y       Левый верхний угол окна меню (пиксели)
+menu.get_size()               -> w, h       Размер окна меню (пиксели)
+
+Примечание: в menu.get_position/get_size пиксели экрана; до первого открытия = 0,0.
+
+================================================================================
+3. SETTINGS — ПУБЛИЧНЫЕ НАСТРОЙКИ МЕНЮ
+================================================================================
+
+settings.get(key)             -> value, reason|nil
+settings.set(key, value)      -> ok, reason|nil
+settings.reset(key)           -> ok, reason|nil       (к дефолту)
+settings.info(key)            -> setting_info|nil, reason|nil
+settings.find([prefix])       -> string[]             (отсортированные ключи)
+settings.on_change(key, fn)   -> Subscription|nil     fn(value, key)
+settings.binds(key)           -> Bind[]|nil
+settings.hotkeys()            -> Bind[]               (все горячие клавиши)
+
+setting_info поля:
+  key: string
+  kind: "bool"|"int"|"float"|"color"|"text"
+  label: string            (в текущем языке меню)
+  writable: boolean
+  default: any
+  min, max: number|nil
+  choices: integer|nil      (int 0..choices-1)
+  mask: integer|nil         (биты)
+  unit: integer|nil
+
+Bind поля:
+  setting: string
+  label: string
+  key: integer              (VK код, 0 = always-on)
+  key_name: string          ("ALT","MOUSE4")
+  mode: "hold"|"toggle"|"always"
+  value: string
+  active: boolean
+  hidden: boolean
+
+Доступные группы ключей (публичные): aim, backtrack, chams, esp, glow, misc,
+movement, skins, sound, visual, world.
+Только чтение: menu.*, ui.*
+НЕдоступно скриптам: debug, profile, inventory, configs, другие скрипты.
+
+================================================================================
+4. UI — СОЗДАНИЕ СВОИХ КОНТРОЛОВ
+================================================================================
+
+local g = ui.create("Заголовок группы")
+g:checkbox("Label", default_bool)      -> cb      (cb:get() -> bool)
+g:slider_int("Label", min, max, def)   -> sl      (sl:get() -> int)
+g:slider_float("Label", min, max, def) -> sl      (sl:get() -> number)
+g:color_picker("Label", color(r,g,b,a))-> cp      (cp:get() -> {r,g,b,a})
+g:key_bind("Label")                    -> kb      (kb:get() -> VK код)
+cb:group()                             -> sub     (вложенная группа,
+                                                    видна когда cb включён)
+
+color(r, g, b, a) — конструктор цвета.
+
+================================================================================
+5. RENDER — РИСОВАНИЕ (только в on_paint)
+================================================================================
+
+render.text(x, y, text, r, g, b, a, centered_bool [, font_id])
+render.line(x1, y1, x2, y2, r, g, b, a, thickness)
+render.rect(x, y, w, h, r, g, b, a, rounding, thickness)  -- толщина/скругление
+render.filled_rect(...)
+render.circle(x, y, radius, r, g, b, a, thickness)        -- контур
+render.filled_circle(x, y, radius, r, g, b, a)            -- залитый
+render.glow_circle(x, y, radius, r, g, b, a_center, a_rim, segments)
+                    -- радиальный градиент (треугольный веер)
+render.w2s(x, y, z) -> sx, sy | nil                       -- мир -> экран
+                    nil если точка за камерой
+
+Изображения:
+render.load_image(path) -> id, w, h
+                    id == -1 при ошибке; path абсолютный или относительно
+                    scripts/. Грузить ОДИН раз на верхнем уровне, не в цикле.
+render.image(id, x, y, w, h [, r, g, b, a])
+render.image_rounded(id, x, y, w, h, corner_radius)
+render.free_image(id)                                  -- в on_unload!
+
+Шрифты:
+render.load_font(...) -> font_id                       -- для render.text(..., font)
+
+Иконки гранат:
+render.grenade_icon(x, y, kind, r, g, b, a, size)
+                    kind: 0 HE, 1 flash, 2 smoke, 3 molotov, 4 decoy
+
+================================================================================
+6. ENTITYLIST — СУЩНОСТИ
+================================================================================
+
+entitylist.get_local_player()      -> Player|nil
+entitylist.get_local_controller()  -> PlayerController|nil
+entitylist.get_players()           -> Player[]            (живые, вы первым)
+entitylist.get_enemies()           -> Player[]            (живые враги)
+entitylist.get_teammates()         -> Player[]            (живые союзники без вас)
+entitylist.get_controllers()       -> PlayerController[]
+entitylist.get_local_weapon()      -> Weapon|nil
+entitylist.for_each_player(fn)                            fn(player)->false стоп
+entitylist.for_each_enemy(fn)
+entitylist.get_player_by_index(i)  -> Player|nil
+entitylist.get_grenades()          -> Entity[]            (гранаты в полёте)
+entitylist.get_game_rules()        -> Entity|nil          ("cs_gamerules")
+entitylist.from_handle(h)          -> Entity|Player|...|nil
+entitylist.get_entity(i)           -> Entity|...|nil
+entitylist.get_entities([designer])-> Entity[]
+entitylist.player_from_address(a)  -- DEPRECATED
+
+----- Entity (базовый) -----
+e:get_index()            -> int
+e:get_handle()           -> int
+e:is_valid()             -> bool
+e:get_class_name()       -> string     ("weapon_ak47", ...)
+e:get_origin()           -> vec3
+e:get_entity_name()      -> string|nil
+e:get_grenade_type()     -> int  0..4 или -1
+e:get_bounding_box()     -> {x1,y1,x2,y2}|nil
+e:get_prop(path)         -> value, reason|nil
+                             поддержка вложенных: "m_AttributeManager.m_Item..."
+e:has_prop(path)         -> bool
+e:as_entity()            -> Entity
+e:get_address()          -- DEPRECATED
+
+----- Player (наследует Entity) -----
+p:get_name()             -> string
+p:get_steam_id()         -> number (double, > 2^53 округляется)
+p:get_steam_id_string()  -> string (точный, "0" у ботов)
+p:get_health()           -> int
+p:get_max_health()       -> int
+p:get_armor()            -> int
+p:get_team()             -> team|int
+p:is_alive()             -> bool
+p:is_dormant()           -> bool
+p:is_enemy()             -> bool
+p:is_local()             -> bool
+p:has_helmet()           -> bool
+p:has_defuser()          -> bool
+p:is_scoped()            -> bool
+p:is_flashed()           -> bool
+p:is_defusing()          -> bool
+p:is_on_ground()         -> bool
+p:get_eye_position()     -> vec3
+p:get_view_angles()      -> vec3 (pitch, yaw, roll)
+p:get_velocity()         -> vec3
+p:get_hitbox_position(id) -> vec3  (id — hitbox.head / hitbox.chest / ...)
+p:get_skeleton()         -> BoneLine[]  ({from=vec3, to=vec3})
+p:get_bone_position(name) -> vec3|nil
+p:get_bone_names()       -> string[]
+p:get_active_weapon()    -> Weapon|nil
+p:get_controller()       -> PlayerController|nil
+
+----- PlayerController (наследует Entity) -----
+pc:get_name()            -> string
+pc:is_alive()            -> bool
+pc:get_pawn()            -> Player|nil
+pc:get_steam_id()/_string() -> number / string
+pc:get_ping()            -> int
+
+----- Weapon (наследует Entity) -----
+w:get_definition_index() -> int  (AK-47 = 7, AWP = 9)
+w:get_clip()             -> int
+w:get_owner()            -> Entity|Player|nil
+
+vec3: .x .y .z ; vec3:dist_to(other)
+hitbox.head, hitbox.chest (и прочие) — константы
+team.counter_terrorist / team.terrorist
+
+================================================================================
+7. CACHE — ESP-СНАПШОТЫ (только on_paint)
+================================================================================
+
+Константы:
+  cache.BOTTOM = 0, cache.TOP = 1, cache.LEFT = 2, cache.RIGHT = 3
+  cache.BOX_FULL = 1, cache.BOX_CORNER = 2
+
+cache.get_entity(player)       -> entity_snapshot|nil (мертв/нет на экране -> nil)
+cache.get_bbox(player)         -> x1, y1, x2, y2 | nil
+cache.get_distance(player)     -> number|nil
+cache.get_visual_health(player) -> number|nil (0..1)
+cache.is_draw(player)          -> bool
+cache.get_bones(player)        -> number[][]|nil
+
+entity_snapshot поля:
+  hp, max_hp : int
+  vis_hp     : number   (что рисует bar)
+  armor      : int
+  distance   : number   (юниты от глаз)
+  x1, y1, x2, y2 : number
+  alpha      : number   (обычно 1)
+
+Методы:
+  s:box(r,g,b,a [, type [, filled [, outline [, thickness [, corner]]]]])
+      type: BOX_FULL / BOX_CORNER (по умолч. corner)
+      outline: bool (по умолч. true — тёмная линия под низом)
+      thickness: number (по умолч. 2)
+  s:bar(max, shown, value, r,g,b,a [, side [, show_number]])
+  s:text(text, side, r,g,b,a [, font])
+  s:bones()      -> number[][]  ({x1,y1,x2,y2})
+  s:reset()      -- сброс накопленных смещений bar/text для следующего игрока
+      ВАЖНО: вызывать после каждого игрока.
+
+================================================================================
+8. CMD — КОМАНДА ПОЛЬЗОВАТЕЛЯ
+================================================================================
+Доступно только в on_createmove_start / on_createmove_end.
+Вне них cmd.is_valid() == false и все вызовы ничего не делают.
+
+cmd.pred = { OUT_OF_RANGE, REPREDICT, FRESH, STALE_RERUN }
+
+cmd.is_valid()               -> bool
+cmd.get_command_number()     -> int
+cmd.is_real_tick()           -> bool  (один раз на команду)
+cmd.get_prediction_reason()  -> int (одно из cmd.pred)
+cmd.is_prediction_complete() -> bool
+
+View/углы:
+  cmd.get_view_angles()          -> pitch, yaw, roll
+  cmd.get_angles()               -> vec3
+  cmd.set_view_angles(p, y, [r, [silent]])   silent = камера не двигается
+  cmd.set_subtick_angles(p, y [, r])         -- каждый тик для стрельбы
+
+Движение:
+  cmd.get_forwardmove() -> number  [-1,1]
+  cmd.get_sidemove()    -> number  [+left]
+  cmd.get_upmove()      -> number  [-1,1]
+  cmd.set_forwardmove(v)
+  cmd.set_sidemove(v)
+  cmd.set_upmove(v)
+  cmd.rotate_movement(yaw)
+
+Кнопки:
+  cmd.is_button_down(button)         -> bool
+  cmd.set_button(button)             -- держать пока вызывается
+  cmd.remove_button(button)          -- отпустить в этой команде
+  cmd.tap_button(button)             -- клик (нажат -> отпущен со следующей)
+  cmd.add_subtick(button, when, pressed)
+                    when: 0..1, pressed: bool
+                    press other → click; release → отпустить script-held
+
+cmd.get_mouse_delta() -> dx, dy
+
+buttons:
+  attack, jump, duck, forward, back, use, left, right (turn),
+  moveleft, moveright, attack2, reload, speed (walk), zoom, inspect,
+  score, use_or_reload
+
+ВАЖНО:
+  - on_createmove_start — до фич чита.
+  - on_createmove_end — после.
+  - Sub-tick attack (add_subtick) предпочтителен для точных выстрелов.
+  - Пресс ложится в СЛЕДУЮЩУЮ команду.
+
+================================================================================
+9. ENGINE
+================================================================================
+
+engine.is_in_game()           -> bool
+engine.is_connected()         -> bool
+engine.get_level_name()       -> string ("de_mirage")
+engine.exec(command)
+engine.localize(token)        -> string ("#SFUI_WPNHUD_AK47")
+engine.get_view_angles()      -> pitch, yaw, roll   (камеры)
+engine.set_view_angles(p, y [, r]) -> bool
+
+================================================================================
+10. GLOBALS
+================================================================================
+
+globals.curtime()         -> number (сек, игровое)
+globals.realtime()        -> number
+globals.frametime()       -> number
+globals.frame_count()     -> int
+globals.tick_count()      -> int
+globals.tick_interval()   -> number  (1/64)
+globals.tickrate()        -> number
+globals.subtick_fraction()-> number
+globals.maxclients()      -> int
+globals.in_simulation()   -> bool
+globals.framerate()       -> number
+globals.abstime()         -> number
+
+================================================================================
+11. COMMON
+================================================================================
+
+common.get_date(format [, unix_time]) -> string   (strftime, локальное время)
+common.get_map_data() -> MapData
+
+MapData:  name ("maps/de_mirage.vpk") , shortname ("de_mirage"); "" вне карты.
+
+Форматы strftime: %a %A %b %B %c %d %H %I %j %m %M %p %S %U %w %W %x %X %y %Y %Z %%
+
+================================================================================
+12. INPUT — КЛАВИШИ/МЫШЬ
+================================================================================
+
+VK-константы (полный список см. в файле input.txt):
+  MOUSE1..MOUSE5 (0x01..0x06)
+  BACKSPACE, TAB, ENTER, SHIFT, CTRL, ALT, PAUSE, CAPSLOCK,
+  ESCAPE, SPACE, PGUP, PGDN, END, HOME, LEFT, UP, RIGHT, DOWN,
+  PRTSCR, INSERT, DELETE
+  KEY_0..KEY_9 (0x30..0x39)
+  A..Z (0x41..0x5A)
+  LWIN, RWIN
+  NUMPAD0..9, NUMPAD_MUL/ADD/SUB/DEC/DIV
+  F1..F24
+  NUMLOCK, SCROLLLOCK
+  LSHIFT, RSHIFT, LCTRL, RCTRL, LALT, RALT
+  MUTE, VOL_DOWN, VOL_UP
+  MEDIA_NEXT/PREV/STOP/PLAY
+  OEM_SEMICOLON/PLUS/COMMA/MINUS/PERIOD/SLASH/TILDE/LBRACKET/BACKSLASH/
+  RBRACKET/QUOTE
+
+Методы:
+  input.is_key_down(vk)         -> bool
+  input.is_button_down(vk)      -> bool
+  input.is_button_pressed(vk)   -> bool   (первый кадр нажатия)
+  input.is_button_released(vk)  -> bool
+  input.is_mouse_down(button)   -> bool   0 L,1 R,2 mid,3/4 side
+  input.get_cursor_pos()        -> x, y
+  input.get_mouse_pos()         -> x, y
+  input.get_mouse_delta()       -> dx, dy
+  input.get_mouse_wheel()       -> number (нотки; + от себя)
+
+================================================================================
+13. TRACE
+================================================================================
+
+trace.line(x1,y1,z1, x2,y2,z2 [, skip])
+                    -> fraction, hit_address, nx, ny, nz, Entity|Player|Weapon|nil hit
+                    fraction==1 — не попал; hit_address==0 — мир/ничего
+                    skip: Entity|Player|number (пропустить, обычно self)
+
+trace.visible(x1,y1,z1, x2,y2,z2 [, skip [, target]]) -> bool
+trace.ray(from_vec3, to_vec3 [, skip]) -> TraceResult|nil
+trace.line_ex(x1,y1,z1, x2,y2,z2 [, mask [, skip [, group]]])
+                    -> fraction, hit_address, nx,ny,nz, hit, end_pos(vec3), contents
+                    mask: contents.*, default contents.mask_visible
+                    group: collision_group.*, default collision_group.default
+trace.get_point_contents(x, y, z) -> number (contents.* маска)
+
+TraceResult поля: fraction, hit, normal (vec3), end_pos (vec3),
+                  start_solid (bool), contents
+
+contents: solid, hitbox, sky, window, pass_bullets, player, npc, debris,
+          mask_shot, mask_shot_hull, mask_visible, mask_pen, mask_bullet
+collision_group: default, debris, player, npc, weapon, projectile,
+                 always, never, conditionally_solid
+
+Совет: mask_bullet — с чем сталкиваются пули этой игры.
+
+================================================================================
+14. UTILS
+================================================================================
+
+utils.random_int(min,max)              -> int (ошибка если min > max)
+utils.random_float(min,max)            -> number
+utils.clamp(v,min,max)                 -> number
+utils.lerp(a,b,t)                      -> number
+utils.lerp_angle(a,b,t)                -> number (по короткому пути)
+utils.normalize_angles(p,y,r)          -> p,y,r  (pitch clamp [-89,89],
+                                                  yaw wrap [-180,180],
+                                                  roll clamp [-50,50])
+utils.calc_angle(x1,y1,z1, x2,y2,z2)   -> pitch, yaw, roll
+utils.angle_to_vector(p,y)             -> x, y, z
+utils.get_fov(vp,vy,vr, ap,ay,ar)      -> number (градусы, roll игнор)
+utils.dist_to(x1,y1,z1, x2,y2,z2)      -> number
+utils.dist_to_2d(x1,y1,x2,y2)          -> number
+utils.rad_to_deg(r) / deg_to_rad(d)
+utils.unix_time()                      -> number
+utils.get_time()                       -> local_time
+
+local_time: sec, min, hour, month_day, month, year, week_day (0=Sun),
+            year_day (1..366)
+
+Таймеры:
+utils.new_timer(seconds, fn) -> timer
+utils.run_delayed(seconds, fn)           (один раз)
+
+timer:start() / stop() / set_delay(s) / is_active() / run_once() / remove()
+
+================================================================================
+15. DATABASE — JSON в scripts\database<name>.json
+================================================================================
+
+database.save(name, value)   -> bool   (table|string|number|bool)
+database.load(name)          -> any|nil
+database.exists(name)        -> bool
+name: буквы, цифры, '_' (без точек/пути)
+
+Пример: счётчики между сессиями.
+
+================================================================================
+16. FILE — файлы в папке scripts
+================================================================================
+
+file.read(name)              -> string|nil
+file.write(name, text)       -> bool
+file.append(name, text)      -> bool
+file.exists(name)            -> bool
+
+Ограничения: только файлы в scripts (без папок и ".."),
+             .lua писать нельзя.
+
+================================================================================
+17. SOUND
+================================================================================
+
+sound.play(path [, loop])     -> bool   (.wav, абсолютный или в scripts)
+                                        один звук за раз, новый стопорит старый
+sound.stop()
+sound.set_volume(0..1)        -> bool   (16-bit PCM; иной формат — как есть)
+sound.get_volume()            -> number
+
+================================================================================
+18. CVAR
+================================================================================
+
+cvar.exists(name)             -> bool
+cvar.get_type(name)           -> string ("bool","int32","float32","string","")
+cvar.get_float(name)          -> number
+cvar.get_int(name)            -> int
+cvar.get_bool(name)           -> bool
+cvar.get_string(name)         -> string
+cvar.set_int(name, v)         -> bool (через консоль, флаги применяются)
+cvar.set_float(name, v)       -> bool
+cvar.set_bool(name, v)        -> bool
+cvar.set_string(name, v)      -> bool
+
+================================================================================
+19. SCHEMA — РЕФЛЕКСИЯ КЛАССОВ
+================================================================================
+
+schema.has_class(name)             -> bool
+schema.get_class_size(name)        -> int|nil
+schema.get_base(name)              -> string|nil
+schema.get_offset(class, field)    -> int|nil  (0 — валидный offset)
+schema.get_field_type(class, f)    -> string|nil  ("int32", "CHandle<...>", ...)
+schema.get_fields(class)           -> schema_field[]|nil (только свои поля)
+
+schema_field: name, type, offset
+
+Доступ к значениям — ТОЛЬКО через e:get_prop(path), не по адресу.
+
+================================================================================
+20. PANORAMA (JS в UI игры)
+================================================================================
+
+panorama.run_script(panel_id, js)         -> bool
+                    $.GetContextPanel() = панель с этим id
+                    ищет в главном меню, затем в HUD
+                    false если панели/UI нет
+panorama.find_panel(panel_id)             -> true|nil
+panorama.run_script_in(context, js)       -> bool
+                    context: "hud" | "menu"
+
+Известные id панелей: "JsLeftColumn", "JsMainMenuContent", "CSGOHud",
+                      "HudChat"
+
+Работает на game thread — любой колбэк кроме on_imgui.
+
+Пример — скрыть рекламу:
+  panorama.run_script("JsLeftColumn",
+      "$.GetContextPanel().SetHasClass('hidden', true);")
+
+================================================================================
+21. ПРИМЕРЫ ГОТОВЫХ СКРИПТОВ
+================================================================================
+
+--------------------------------------------------------------------------------
+21.1 TRIGGERBOT  (файл: Triggerbot.txt)
+--------------------------------------------------------------------------------
+Стреляет когда прицел на живом враге и зажата клавиша.
+Работает в on_createmove_start.
+
+Ключевые приёмы:
+  - ui.create + checkbox + key_bind + slider_int
+  - cb_en:group() — вложенные контролы
+  - trace.line(..., lp) — пропускаем себя
+  - проверки: hit_ent.is_enemy (поле), hit_ent:is_enemy() (метод),
+              hit_ent:is_alive()
+  - задержка через fire_at + globals.curtime()
+  - cmd.add_subtick(buttons.attack, 0.0, true)  — нажать в начале тика
+  - cmd.add_subtick(buttons.attack, 0.5, false) — отпустить в середине
+
+Замечание: для "head only" — hit_ent:get_hitbox_position(hitbox.head)
+            + trace.visible(...)
+
+--------------------------------------------------------------------------------
+21.2 HIT MARKER  (файл: Hit Marker.txt)
+--------------------------------------------------------------------------------
+Анимированный крестик в точке попадания по врагу.
+
+Архитектура (два события + on_paint):
+  bullet_impact  — сохраняем x/y/z импакта (last_impact = {x,y,z,t})
+  player_hurt    — подтверждаем, что попали в игрока,
+                   спавним marker = {born,x,y,z}
+  on_paint       — анимируем и рисуем (ease-out cubic, fade)
+
+Фичи:
+  - gradient_line(...) — сегментированная линия с градиентом альфы
+  - render.glow_circle(...) — радиальный градиент под крестом
+  - pairing по timestamp (< 100 мс)
+  - render.w2s может вернуть nil — goto continue
+
+--------------------------------------------------------------------------------
+21.3 DAMAGE MARKER  (файл: Damage Marker.txt)
+--------------------------------------------------------------------------------
+Всплывающие "-dmg" над игроками.
+
+Паттерн "record-then-draw":
+  player_hurt — записываем {x,y,z,dmg,born}
+  on_paint    — двигаем вверх (rise * t), fade (1-t), render.text
+
+Важные детали:
+  - e:get_pawn("attacker") == me    — только наш урон
+  - e:get_int("dmg_health")
+  - e:get_eye_position()            — якорь над игроком
+  - table.remove при переборе назад (for i=#markers,1,-1)
+
+--------------------------------------------------------------------------------
+21.4 ESP  (файл: ESP.txt)
+--------------------------------------------------------------------------------
+Box + health bar + distance + skeleton для врагов.
+
+Использует cache:
+  cache.get_entity(pawn)         — снапшот или nil
+  snap:box(r,g,b,a, cache.BOX_CORNER)
+  snap:bar(max, vis_hp, hp, r,g,b,a, cache.LEFT, show_number)
+  snap:text(text, cache.BOTTOM, r,g,b,a)
+  snap:bones()
+  snap:reset()  — ОБЯЗАТЕЛЬНО в конце каждой сущности
+
+Всегда engine.is_in_game() и if not snap then goto continue end.
+
+--------------------------------------------------------------------------------
+21.5 MENU IMAGE  (файл: Menu Image.txt)
+--------------------------------------------------------------------------------
+PNG рядом с меню, пока меню открыто.
+
+  render.load_image("...") -> id, w, h  (в топ-левеле, ОДИН раз)
+  on_paint:
+    if not menu.is_open() then return end
+    local mx,my = menu.get_position()
+    local mw,mh = menu.get_size()
+    render.image(id, mx+mw-15, my, img_w*(mh/img_h), mh)
+  on_unload:
+    render.free_image(id)  -- ОБЯЗАТЕЛЬНО (утечка)
+
+-------------------------------------------------------------------------------
+21.6 GRENADE TRACKER  (файл: Grenade Tracker.txt)
+--------------------------------------------------------------------------------
+Гранаты свои и союзников в полёте: иконка, дистанция, шлейф.
+
+Ключевые приёмы:
+  - entitylist.get_grenades()
+  - grenade:get_grenade_type() -> kind (0..4)
+  - thrower = grenade:get_prop("m_hOwnerEntity") — Player|nil
+  - сравнение Player == Player (не адреса!)
+  - конкурентный цвет: controller:get_prop("m_iCompTeammateColor")
+  - key = grenade:get_handle() — стабилен, пока граната летит
+  - trails[key] — точки шлейфа; при исчезновении гранаты — retract по точке/кадр
+  - альфа сегмента шлейфа зависит от позиции (i/n), не от времени
+
+Константы:
+  COLOR_BY_INDEX[0..4]  — синий/зелёный/жёлтый/оранжевый/фиолетовый
+  NAMES[0..4]           — "HE","FLASH","SMOKE","MOLOTOV","DECOY"
+  TRAIL_MAX = 120
+
+--------------------------------------------------------------------------------
+21.7 REMOVE MENU ADS  (файл: Remove Menu Ads.txt)
+--------------------------------------------------------------------------------
+Скрывает левую колонку главного меню (реклама) через Panorama.
+
+  ui.create("Remove Ads") / :checkbox("Remove Panorama ads", false)
+  on_frame_stage(stage):
+    if stage ~= frame_stage.RENDER_END then return end
+    -- троттлинг до 1 раза в секунду (панель пересоздаётся)
+    if now < next_run then return end
+    next_run = now + 1.0
+    if cb:get() then panorama.run_script("JsLeftColumn", HIDE)
+    elseif was_removing then panorama.run_script("JsLeftColumn", SHOW) end
+  on_unload: panorama.run_script("JsLeftColumn", SHOW)
+
+Всё panorama.* — безопасно на game thread; on_imgui — нельзя.
+
+================================================================================
+                               КОНЕЦ ДОКУМЕНТА
+================================================================================
