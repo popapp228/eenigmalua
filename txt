@@ -657,6 +657,7826 @@ PNG рядом с меню, пока меню открыто.
 
 Всё panorama.* — безопасно на game thread; on_imgui — нельзя.
 
-================================================================================
-                               КОНЕЦ ДОКУМЕНТА
+ДАЛЬШЕ МНЕ ПРОСТО БЫЛО ЛЕНЬ ДЕЛАТЬ ТАК ЧТО Я ПРОСТО ЗАКИНУЛ ГОЛУЮ ХУЙНЮ
+
+Getting Started
+1. Where scripts live
+Put .lua files in the scripts folder:
+
+
+Ask
+
+Copy
+C:\en1gma-tech\settings\scripts\
+The file name is the script name shown in the menu (my_script.lua → my_script). Two optional header lines within the first 12 lines are shown in the Lua tab:
+
+
+Ask
+
+Copy
+-- @author your_name
+-- @version 1.0
+Open the menu → Lua tab → Installed. Your file appears in the list with a toggle:
+
+Toggle on: the script loads and runs.
+
+Toggle off: its on_unload fires, its callbacks, menu controls and timers are removed, and its Lua state is closed.
+
+Hot reload: saving the file of a running script reloads it about 0.3 s later. A save that does not compile is not loaded; the running version keeps running and the error is logged with its line.
+
+Enigma also puts the API for your editor and AI agents into that folder at every start; see Editors and AI (and the files to download if you want them earlier).
+
+The console in the Lua tab shows print(...), client.log(...), client.error(...) and every error with its file:line and stack. The same lines go to scripts\.enigma\diagnostics.log.
+
+2. The sandbox
+Scripts run in LuaJIT 2.1 (Lua 5.1 grammar). Open: base (with _G and collectgarbage) · string · math · table · coroutine · bit · jit.
+
+Not there (calling them errors with nil value): load · loadfile · dofile · require · debug · string.dump · os · io.
+
+For files use file.* and database.*, both kept inside the scripts folder.
+
+FFI (opt-in)
+ffi is not loaded by default. Turn it on per script with the FFI chip next to the script in the Lua tab (the choice is kept in ffi_permissions.json). A script with FFI reaches native code and raw memory, outside the sandbox: turn it on only for a script you trust.
+
+3. Anatomy of a script
+Top level (runs once, at load): build menu controls with ui.create, load images and fonts, set up state.
+
+Callbacks (every frame, command or event): the work. Register them with client.set_callback and client.add_event_callback; each answers a Subscription whose :remove() takes it back.
+
+
+Ask
+
+Copy
+-- @author you
+-- 1) top level: runs once
+local g       = ui.create("My Feature")
+local enabled = g:checkbox("Enable", true)
+local thick   = g:slider_float("Thickness", 1.0, 5.0, 2.0)
+
+-- 2) a callback: every frame
+client.set_callback("on_paint", function()
+    if not enabled:get() then return end
+    render.line(0, 0, 500, 500, 255, 0, 0, 255, thick:get())
+end)
+
+-- 3) cleanup: once, when the script unloads or reloads
+client.set_callback("on_unload", function()
+    print("bye")
+end)
+4. Threads
+Every callback runs on the game thread, one at a time: entities, render.*, cmd.*, panorama.* and trace.* are safe in any of them. The one exception is on_imgui, which runs on the render thread inside ImGui's frame: imgui.* works there only, and render.* does not draw there. Read entities in on_paint and keep what on_imgui shows.
+
+Do this
+in this callback
+Draw (render.*, cache ESP)
+
+on_paint
+
+ImGui windows (imgui.*)
+
+on_imgui
+
+Change the user command (cmd.*)
+
+on_createmove_start / on_createmove_end
+
+React to kills, damage, rounds
+
+client.add_event_callback("player_hurt", fn)
+
+Record data in an event callback and draw it in on_paint (see the Damage Marker).
+
+5. Values you'll use everywhere
+Colours go to render.* as four integers r, g, b, a (0–255). Menu controls and helpers use the color and vec3 objects.
+
+Menu controls are handles: item:get() reads the value, item:set(v) writes it (a value of the wrong kind is refused with false and why).
+
+Entities are objects, not addresses: Entity, Player, PlayerController, Weapon. They are handles, safe to keep across frames; when the entity is gone their methods answer zero/false/nil and :is_valid() is false. Compare them with ==. Fields the game's schema declares are read with :get_prop("m_iHealth").
+
+Errors: a call given the wrong kind of argument raises an error saying what it wanted; a call that can fail for the game's state answers nil (or false) and a reason as its second value.
+
+6. Not in this version
+The legacy's memory.*, interfaces.*, skin.*, material.*, particle.*, schema.read_* / write_*, Player:field / set_field, render shaders, and the on_chams / on_override_view callbacks are gone: they handed out raw addresses and wrote memory by guessed widths. Ask enigma.has("name") before using a name a later version may add.
+
+Next: the Cheat Sheet, then copy an example.
+ui
+ui.create
+
+Ask
+
+Copy
+ui.create(name) -> UIGroup
+Parameter
+Type
+name
+
+string
+
+the group's heading in the menu
+
+ui.find
+
+Ask
+
+Copy
+ui.find(key) -> UIItem|nil
+One of this script's controls by its key (UIItem:get_key()).
+
+Parameter
+Type
+key
+
+string
+
+UIGroup
+UIGroup:checkbox
+
+Ask
+
+Copy
+UIGroup:checkbox(label [, default]) -> UIItem
+Parameter
+Type
+label
+
+string
+
+default (optional)
+
+boolean
+
+UIGroup:switch
+
+Ask
+
+Copy
+UIGroup:switch(label [, default]) -> UIItem
+Parameter
+Type
+label
+
+string
+
+default (optional)
+
+boolean
+
+UIGroup:slider_int
+
+Ask
+
+Copy
+UIGroup:slider_int(label, min, max [, default]) -> UIItem
+Raises an error when min > max.
+
+Parameter
+Type
+label
+
+string
+
+min
+
+integer
+
+max
+
+integer
+
+default (optional)
+
+integer
+
+default min
+
+UIGroup:slider
+
+Ask
+
+Copy
+UIGroup:slider(label, min, max [, default]) -> UIItem
+Parameter
+Type
+label
+
+string
+
+min
+
+integer
+
+max
+
+integer
+
+default (optional)
+
+integer
+
+UIGroup:slider_float
+
+Ask
+
+Copy
+UIGroup:slider_float(label, min, max [, default]) -> UIItem
+Parameter
+Type
+label
+
+string
+
+min
+
+number
+
+max
+
+number
+
+default (optional)
+
+number
+
+default min
+
+UIGroup:combo
+
+Ask
+
+Copy
+UIGroup:combo(label, options [, default]) -> UIItem
+One of a list: the menu's dropdown.
+
+Parameter
+Type
+label
+
+string
+
+options
+
+string[]
+
+default (optional)
+
+integer
+
+0-based index, default 0
+
+UIGroup:pills
+
+Ask
+
+Copy
+UIGroup:pills(label, options [, default]) -> UIItem
+One of two to four short options side by side, a pill sliding to the picked one (the menu's segmented control).
+
+Parameter
+Type
+label
+
+string
+
+options
+
+string[]
+
+default (optional)
+
+integer
+
+0-based index, default 0
+
+UIGroup:multi_combo
+
+Ask
+
+Copy
+UIGroup:multi_combo(label, options [, default]) -> UIItem
+Any of the options: the menu's list with several picks. :get() answers the picked indices.
+
+Parameter
+Type
+label
+
+string
+
+options
+
+string[]
+
+up to 31
+
+default (optional)
+
+integer[]
+
+0-based indices picked at first
+
+UIGroup:color_picker
+
+Ask
+
+Copy
+UIGroup:color_picker(label [, default]) -> UIItem
+Parameter
+Type
+label
+
+string
+
+default (optional)
+
+color
+
+default white
+
+UIGroup:button
+
+Ask
+
+Copy
+UIGroup:button(label, fn) -> UIItem
+Parameter
+Type
+label
+
+string
+
+fn
+
+function
+
+UIGroup:input
+
+Ask
+
+Copy
+UIGroup:input(label [, default]) -> UIItem
+Parameter
+Type
+label
+
+string
+
+default (optional)
+
+string
+
+UIGroup:text_input
+
+Ask
+
+Copy
+UIGroup:text_input(label [, default]) -> UIItem
+Parameter
+Type
+label
+
+string
+
+default (optional)
+
+string
+
+UIGroup:key_bind
+
+Ask
+
+Copy
+UIGroup:key_bind(label) -> UIItem
+A key, as a virtual-key code (0: none).
+
+Parameter
+Type
+label
+
+string
+
+UIGroup:bind
+
+Ask
+
+Copy
+UIGroup:bind(key) -> UIItem
+A row of one of the menu's own settings (settings.find lists them), drawn as its page draws it -- the same control editing the same value, its label and tooltip the menu's. Read-only settings show but are not set by :set(). Raises an error for a key that is not a public setting.
+
+Parameter
+Type
+key
+
+string
+
+UIGroup:separator
+
+Ask
+
+Copy
+UIGroup:separator()
+UIGroup:label
+
+Ask
+
+Copy
+UIGroup:label(text)
+Parameter
+Type
+text
+
+string
+
+UIGroup:sub_group
+
+Ask
+
+Copy
+UIGroup:sub_group(name) -> UIGroup
+Parameter
+Type
+name
+
+string
+
+UIItem
+controls in the menu (Lua tab -> Installed -> Script controls), drawn by the menu's own components -- the same switch, slider, list, segmented pills, colour picker as every page. Values are saved with the config and kept across reloads, keyed by the script's file name, the group and the label: renaming a label loses its saved value. Controls are made once, when the script runs its file; not in a callback.
+
+UIItem:get
+
+Ask
+
+Copy
+UIItem:get() -> any
+The value: boolean (checkbox), integer (slider_int, combo and pills index, key), number (slider_float), color, string (input), integer[] (multi_combo: the picked indices), or the bound setting's value. While :override() is set, that.
+
+UIItem:set
+
+Ask
+
+Copy
+UIItem:set(value) -> boolean ok
+Set the value. A value of the wrong kind is refused (false and why), never dropped silently.
+
+Parameter
+Type
+value
+
+any
+
+returns ok: , string|nil reason
+
+UIItem:override
+
+Ask
+
+Copy
+UIItem:override([value])
+Make :get() return value without changing the setting; :override() with no value clears it.
+
+Parameter
+Type
+value (optional)
+
+any
+
+UIItem:get_override
+
+Ask
+
+Copy
+UIItem:get_override() -> any|nil
+UIItem:set_callback
+
+Ask
+
+Copy
+UIItem:set_callback(fn)
+Called with the item when the menu changes the value (or the button is pressed).
+
+Parameter
+Type
+fn
+
+fun(item:
+
+UIItem)
+
+UIItem:tooltip
+
+Ask
+
+Copy
+UIItem:tooltip(text)
+Shown as the menu's own tooltip when the row is pointed at.
+
+Parameter
+Type
+text
+
+string
+
+UIItem:visibility
+
+Ask
+
+Copy
+UIItem:visibility(visible)
+Parameter
+Type
+visible
+
+boolean
+
+UIItem:update
+
+Ask
+
+Copy
+UIItem:update(options)
+A combo's or pills' options, replaced.
+
+Parameter
+Type
+options
+
+string[]
+
+UIItem:group
+
+Ask
+
+Copy
+UIItem:group() -> UIGroup
+A group of controls shown only while this one is on (a checkbox ticked, a choice other than the first).
+
+UIItem:get_key
+
+Ask
+
+Copy
+UIItem:get_key() -> string
+The key the value is saved under; ui.find finds it by this.
+
+notify
+notify.push
+
+Ask
+
+Copy
+notify.push(title, text [, seconds [, accent [, icon]]])
+A notice in the corner.
+
+Parameter
+Type
+title
+
+string
+
+text
+
+string
+
+seconds (optional)
+
+number
+
+how long it stays, 0.5 to 30; default 4
+
+accent (optional)
+
+color
+
+icon (optional)
+
+string
+
+one of the game's images ("panorama/images/icons/ui/info"); default: the mark of a script
+
+notify.clear
+
+Ask
+
+Copy
+notify.clear()
+Every notice shown gone at once.
+
+Examples
+Controls
+
+Ask
+
+Copy
+local group = ui.create("My script")
+local enable = group:checkbox("Enable", true)
+local sub = enable:group()                       -- shown while Enable is on
+local tint = sub:color_picker("Colour", color(255, 80, 80))
+local size = sub:slider_int("Size", 1, 20, 8)
+size:set_callback(function() print("size " .. size:get()) end)
+
+client.set_callback("on_paint", function()
+    if not enable:get() then return end
+    local c = tint:get()
+    render.filled_circle(100, 520, size:get(), c.r, c.g, c.b, c.a)
+end)
+A notification
+
+Ask
+
+Copy
+notify.push("My script", "loaded", 3)
+imgui
+Dear ImGui (stock look) inside client.set_callback("on_imgui", fn) -- the render thread, inside ImGui's frame. Anywhere else every call does nothing and the script is told once. Windows a script leaves open, and what it pushed and did not pop, are closed after its callback. Read entities in on_paint and keep what on_imgui shows: on_imgui runs on the render thread. render.* does not draw there; imgui.dl_* does. Colours of dl_* are 0..255.
+
+Search
+Field
+Type
+imgui.WindowFlags_None
+
+integer
+
+imgui.WindowFlags_NoTitleBar
+
+integer
+
+imgui.WindowFlags_NoResize
+
+integer
+
+imgui.WindowFlags_NoMove
+
+integer
+
+imgui.WindowFlags_NoScrollbar
+
+integer
+
+imgui.WindowFlags_NoScrollWithMouse
+
+integer
+
+imgui.WindowFlags_NoCollapse
+
+integer
+
+imgui.WindowFlags_AlwaysAutoResize
+
+integer
+
+imgui.WindowFlags_NoBackground
+
+integer
+
+imgui.WindowFlags_NoSavedSettings
+
+integer
+
+imgui.WindowFlags_NoMouseInputs
+
+integer
+
+imgui.WindowFlags_MenuBar
+
+integer
+
+imgui.WindowFlags_HorizontalScrollbar
+
+integer
+
+imgui.WindowFlags_NoFocusOnAppearing
+
+integer
+
+imgui.WindowFlags_NoBringToFrontOnFocus
+
+integer
+
+imgui.WindowFlags_AlwaysVerticalScrollbar
+
+integer
+
+imgui.WindowFlags_NoNav
+
+integer
+
+imgui.WindowFlags_NoDecoration
+
+integer
+
+imgui.WindowFlags_NoInputs
+
+integer
+
+imgui.Cond_None
+
+integer
+
+imgui.Cond_Always
+
+integer
+
+imgui.Cond_Once
+
+integer
+
+imgui.Cond_FirstUseEver
+
+integer
+
+imgui.Cond_Appearing
+
+integer
+
+imgui.Col_Text
+
+integer
+
+imgui.Col_TextDisabled
+
+integer
+
+imgui.Col_WindowBg
+
+integer
+
+imgui.Col_ChildBg
+
+integer
+
+imgui.Col_PopupBg
+
+integer
+
+imgui.Col_Border
+
+integer
+
+imgui.Col_BorderShadow
+
+integer
+
+imgui.Col_FrameBg
+
+integer
+
+imgui.Col_FrameBgHovered
+
+integer
+
+imgui.Col_FrameBgActive
+
+integer
+
+imgui.Col_TitleBg
+
+integer
+
+imgui.Col_TitleBgActive
+
+integer
+
+imgui.Col_TitleBgCollapsed
+
+integer
+
+imgui.Col_MenuBarBg
+
+integer
+
+imgui.Col_ScrollbarBg
+
+integer
+
+imgui.Col_ScrollbarGrab
+
+integer
+
+imgui.Col_ScrollbarGrabHovered
+
+integer
+
+imgui.Col_ScrollbarGrabActive
+
+integer
+
+imgui.Col_CheckMark
+
+integer
+
+imgui.Col_SliderGrab
+
+integer
+
+imgui.Col_SliderGrabActive
+
+integer
+
+imgui.Col_Button
+
+integer
+
+imgui.Col_ButtonHovered
+
+integer
+
+imgui.Col_ButtonActive
+
+integer
+
+imgui.Col_Header
+
+integer
+
+imgui.Col_HeaderHovered
+
+integer
+
+imgui.Col_HeaderActive
+
+integer
+
+imgui.Col_Separator
+
+integer
+
+imgui.Col_SeparatorHovered
+
+integer
+
+imgui.Col_SeparatorActive
+
+integer
+
+imgui.Col_ResizeGrip
+
+integer
+
+imgui.Col_ResizeGripHovered
+
+integer
+
+imgui.Col_ResizeGripActive
+
+integer
+
+imgui.Col_Tab
+
+integer
+
+imgui.Col_TabHovered
+
+integer
+
+imgui.Col_TabActive
+
+integer
+
+imgui.Col_PlotLines
+
+integer
+
+imgui.Col_PlotHistogram
+
+integer
+
+imgui.Col_TableHeaderBg
+
+integer
+
+imgui.Col_TableBorderStrong
+
+integer
+
+imgui.Col_TableBorderLight
+
+integer
+
+imgui.Col_TableRowBg
+
+integer
+
+imgui.Col_TableRowBgAlt
+
+integer
+
+imgui.Col_TextSelectedBg
+
+integer
+
+imgui.Col_ModalWindowDimBg
+
+integer
+
+imgui.StyleVar_Alpha
+
+integer
+
+imgui.StyleVar_DisabledAlpha
+
+integer
+
+imgui.StyleVar_WindowPadding
+
+integer
+
+imgui.StyleVar_WindowRounding
+
+integer
+
+imgui.StyleVar_WindowBorderSize
+
+integer
+
+imgui.StyleVar_WindowMinSize
+
+integer
+
+imgui.StyleVar_WindowTitleAlign
+
+integer
+
+imgui.StyleVar_ChildRounding
+
+integer
+
+imgui.StyleVar_ChildBorderSize
+
+integer
+
+imgui.StyleVar_PopupRounding
+
+integer
+
+imgui.StyleVar_PopupBorderSize
+
+integer
+
+imgui.StyleVar_FramePadding
+
+integer
+
+imgui.StyleVar_FrameRounding
+
+integer
+
+imgui.StyleVar_FrameBorderSize
+
+integer
+
+imgui.StyleVar_ItemSpacing
+
+integer
+
+imgui.StyleVar_ItemInnerSpacing
+
+integer
+
+imgui.StyleVar_IndentSpacing
+
+integer
+
+imgui.StyleVar_CellPadding
+
+integer
+
+imgui.StyleVar_ScrollbarSize
+
+integer
+
+imgui.StyleVar_ScrollbarRounding
+
+integer
+
+imgui.StyleVar_GrabMinSize
+
+integer
+
+imgui.StyleVar_GrabRounding
+
+integer
+
+imgui.StyleVar_TabRounding
+
+integer
+
+imgui.StyleVar_ButtonTextAlign
+
+integer
+
+imgui.StyleVar_SelectableTextAlign
+
+integer
+
+imgui.TabBarFlags_None
+
+integer
+
+imgui.TabBarFlags_Reorderable
+
+integer
+
+imgui.TabBarFlags_AutoSelectNewTabs
+
+integer
+
+imgui.TabBarFlags_NoCloseWithMiddleMouse
+
+integer
+
+imgui.TabBarFlags_FittingPolicyScroll
+
+integer
+
+imgui.TabBarFlags_FittingPolicyResizeDown
+
+integer
+
+imgui.TabItemFlags_None
+
+integer
+
+imgui.TabItemFlags_UnsavedDocument
+
+integer
+
+imgui.TabItemFlags_SetSelected
+
+integer
+
+imgui.TabItemFlags_NoCloseButton
+
+integer
+
+imgui.TableFlags_None
+
+integer
+
+imgui.TableFlags_Resizable
+
+integer
+
+imgui.TableFlags_Reorderable
+
+integer
+
+imgui.TableFlags_Hideable
+
+integer
+
+imgui.TableFlags_Sortable
+
+integer
+
+imgui.TableFlags_Borders
+
+integer
+
+imgui.TableFlags_BordersInner
+
+integer
+
+imgui.TableFlags_BordersOuter
+
+integer
+
+imgui.TableFlags_BordersV
+
+integer
+
+imgui.TableFlags_BordersH
+
+integer
+
+imgui.TableFlags_RowBg
+
+integer
+
+imgui.TableFlags_NoPadOuterX
+
+integer
+
+imgui.TableFlags_SizingFixedFit
+
+integer
+
+imgui.TableFlags_SizingStretchSame
+
+integer
+
+imgui.TableFlags_ScrollX
+
+integer
+
+imgui.TableFlags_ScrollY
+
+integer
+
+imgui.InputTextFlags_None
+
+integer
+
+imgui.InputTextFlags_CharsDecimal
+
+integer
+
+imgui.InputTextFlags_CharsHexadecimal
+
+integer
+
+imgui.InputTextFlags_CharsUppercase
+
+integer
+
+imgui.InputTextFlags_CharsNoBlank
+
+integer
+
+imgui.InputTextFlags_AutoSelectAll
+
+integer
+
+imgui.InputTextFlags_EnterReturnsTrue
+
+integer
+
+imgui.InputTextFlags_ReadOnly
+
+integer
+
+imgui.InputTextFlags_Password
+
+integer
+
+imgui.InputTextFlags_NoHorizontalScroll
+
+integer
+
+imgui.TreeNodeFlags_None
+
+integer
+
+imgui.TreeNodeFlags_Selected
+
+integer
+
+imgui.TreeNodeFlags_Framed
+
+integer
+
+imgui.TreeNodeFlags_DefaultOpen
+
+integer
+
+imgui.TreeNodeFlags_Leaf
+
+integer
+
+imgui.TreeNodeFlags_Bullet
+
+integer
+
+imgui.TreeNodeFlags_SpanFullWidth
+
+integer
+
+imgui.TreeNodeFlags_OpenOnArrow
+
+integer
+
+imgui.TreeNodeFlags_OpenOnDoubleClick
+
+integer
+
+imgui.TreeNodeFlags_CollapsingHeader
+
+integer
+
+imgui.SelectableFlags_None
+
+integer
+
+imgui.SelectableFlags_DontClosePopups
+
+integer
+
+imgui.SelectableFlags_SpanAllColumns
+
+integer
+
+imgui.SelectableFlags_AllowDoubleClick
+
+integer
+
+imgui.SelectableFlags_Disabled
+
+integer
+
+imgui.SelectableFlags_AllowOverlap
+
+integer
+
+imgui.ColorEditFlags_None
+
+integer
+
+imgui.ColorEditFlags_NoAlpha
+
+integer
+
+imgui.ColorEditFlags_NoPicker
+
+integer
+
+imgui.ColorEditFlags_NoOptions
+
+integer
+
+imgui.ColorEditFlags_NoSmallPreview
+
+integer
+
+imgui.ColorEditFlags_NoInputs
+
+integer
+
+imgui.ColorEditFlags_NoTooltip
+
+integer
+
+imgui.ColorEditFlags_NoLabel
+
+integer
+
+imgui.ColorEditFlags_NoBorder
+
+integer
+
+imgui.ColorEditFlags_AlphaBar
+
+integer
+
+imgui.ColorEditFlags_AlphaPreview
+
+integer
+
+imgui.ColorEditFlags_AlphaPreviewHalf
+
+integer
+
+imgui.ColorEditFlags_DisplayRGB
+
+integer
+
+imgui.ColorEditFlags_DisplayHSV
+
+integer
+
+imgui.ColorEditFlags_DisplayHex
+
+integer
+
+imgui.ColorEditFlags_Uint8
+
+integer
+
+imgui.ColorEditFlags_Float
+
+integer
+
+imgui.HoveredFlags_None
+
+integer
+
+imgui.HoveredFlags_ChildWindows
+
+integer
+
+imgui.HoveredFlags_AllowWhenBlockedByActiveItem
+
+integer
+
+imgui.HoveredFlags_ForTooltip
+
+integer
+
+imgui.MouseButton_Left
+
+integer
+
+imgui.MouseButton_Right
+
+integer
+
+imgui.MouseButton_Middle
+
+integer
+
+imgui.Dir_Left
+
+integer
+
+imgui.Dir_Right
+
+integer
+
+imgui.Dir_Up
+
+integer
+
+imgui.Dir_Down
+
+integer
+
+imgui.Key_Tab
+
+integer
+
+imgui.Key_LeftArrow
+
+integer
+
+imgui.Key_RightArrow
+
+integer
+
+imgui.Key_UpArrow
+
+integer
+
+imgui.Key_DownArrow
+
+integer
+
+imgui.Key_PageUp
+
+integer
+
+imgui.Key_PageDown
+
+integer
+
+imgui.Key_Home
+
+integer
+
+imgui.Key_End
+
+integer
+
+imgui.Key_Insert
+
+integer
+
+imgui.Key_Delete
+
+integer
+
+imgui.Key_Backspace
+
+integer
+
+imgui.Key_Space
+
+integer
+
+imgui.Key_Enter
+
+integer
+
+imgui.Key_Escape
+
+integer
+
+imgui.Key_LeftCtrl
+
+integer
+
+imgui.Key_LeftShift
+
+integer
+
+imgui.Key_LeftAlt
+
+integer
+
+imgui.Key_RightCtrl
+
+integer
+
+imgui.Key_RightShift
+
+integer
+
+imgui.Key_RightAlt
+
+integer
+
+imgui.Key_A
+
+integer
+
+imgui.Key_B
+
+integer
+
+imgui.Key_C
+
+integer
+
+imgui.Key_D
+
+integer
+
+imgui.Key_E
+
+integer
+
+imgui.Key_F
+
+integer
+
+imgui.Key_G
+
+integer
+
+imgui.Key_H
+
+integer
+
+imgui.Key_I
+
+integer
+
+imgui.Key_J
+
+integer
+
+imgui.Key_K
+
+integer
+
+imgui.Key_L
+
+integer
+
+imgui.Key_M
+
+integer
+
+imgui.Key_N
+
+integer
+
+imgui.Key_O
+
+integer
+
+imgui.Key_P
+
+integer
+
+imgui.Key_Q
+
+integer
+
+imgui.Key_R
+
+integer
+
+imgui.Key_S
+
+integer
+
+imgui.Key_T
+
+integer
+
+imgui.Key_U
+
+integer
+
+imgui.Key_V
+
+integer
+
+imgui.Key_W
+
+integer
+
+imgui.Key_X
+
+integer
+
+imgui.Key_Y
+
+integer
+
+imgui.Key_Z
+
+integer
+
+imgui.Key_0
+
+integer
+
+imgui.Key_1
+
+integer
+
+imgui.Key_2
+
+integer
+
+imgui.Key_3
+
+integer
+
+imgui.Key_4
+
+integer
+
+imgui.Key_5
+
+integer
+
+imgui.Key_6
+
+integer
+
+imgui.Key_7
+
+integer
+
+imgui.Key_8
+
+integer
+
+imgui.Key_9
+
+integer
+
+imgui.Key_F1
+
+integer
+
+imgui.Key_F2
+
+integer
+
+imgui.Key_F3
+
+integer
+
+imgui.Key_F4
+
+integer
+
+imgui.Key_F5
+
+integer
+
+imgui.Key_F6
+
+integer
+
+imgui.Key_F7
+
+integer
+
+imgui.Key_F8
+
+integer
+
+imgui.Key_F9
+
+integer
+
+imgui.Key_F10
+
+integer
+
+imgui.Key_F11
+
+integer
+
+imgui.Key_F12
+
+integer
+
+imgui.begin
+
+Ask
+
+Copy
+imgui.begin(title [, flags]) -> boolean
+A window; end_window after it whatever this answered.
+
+Parameter
+Type
+title
+
+string
+
+flags (optional)
+
+integer
+
+imgui.begin_closeable
+
+Ask
+
+Copy
+imgui.begin_closeable(title, open [, flags]) -> boolean visible
+Parameter
+Type
+title
+
+string
+
+open
+
+boolean
+
+flags (optional)
+
+integer
+
+returns visible: , boolean open
+
+imgui.end_window
+
+Ask
+
+Copy
+imgui.end_window()
+Closes the window begin opened.
+
+imgui.set_next_window_pos
+
+Ask
+
+Copy
+imgui.set_next_window_pos(x, y [, cond [, pivot_x [, pivot_y]]])
+Parameter
+Type
+x
+
+number
+
+y
+
+number
+
+cond (optional)
+
+integer
+
+pivot_x (optional)
+
+number
+
+pivot_y (optional)
+
+number
+
+imgui.set_next_window_size
+
+Ask
+
+Copy
+imgui.set_next_window_size(w, h [, cond])
+Parameter
+Type
+w
+
+number
+
+h
+
+number
+
+cond (optional)
+
+integer
+
+imgui.set_next_window_size_constraints
+
+Ask
+
+Copy
+imgui.set_next_window_size_constraints(min_w, min_h, max_w, max_h)
+Parameter
+Type
+min_w
+
+number
+
+min_h
+
+number
+
+max_w
+
+number
+
+max_h
+
+number
+
+imgui.set_next_window_bg_alpha
+
+Ask
+
+Copy
+imgui.set_next_window_bg_alpha(alpha)
+Parameter
+Type
+alpha
+
+number
+
+imgui.set_next_window_collapsed
+
+Ask
+
+Copy
+imgui.set_next_window_collapsed(collapsed [, cond])
+Parameter
+Type
+collapsed
+
+boolean
+
+cond (optional)
+
+integer
+
+imgui.set_next_window_content_size
+
+Ask
+
+Copy
+imgui.set_next_window_content_size(w, h)
+Parameter
+Type
+w
+
+number
+
+h
+
+number
+
+imgui.set_next_window_focus
+
+Ask
+
+Copy
+imgui.set_next_window_focus()
+imgui.set_next_window_scroll
+
+Ask
+
+Copy
+imgui.set_next_window_scroll(x, y)
+Parameter
+Type
+x
+
+number
+
+y
+
+number
+
+imgui.set_window_pos
+
+Ask
+
+Copy
+imgui.set_window_pos(x, y [, cond])
+Parameter
+Type
+x
+
+number
+
+y
+
+number
+
+cond (optional)
+
+integer
+
+imgui.set_window_size
+
+Ask
+
+Copy
+imgui.set_window_size(w, h [, cond])
+Parameter
+Type
+w
+
+number
+
+h
+
+number
+
+cond (optional)
+
+integer
+
+imgui.set_window_collapsed
+
+Ask
+
+Copy
+imgui.set_window_collapsed(collapsed [, cond])
+Parameter
+Type
+collapsed
+
+boolean
+
+cond (optional)
+
+integer
+
+imgui.set_window_focus
+
+Ask
+
+Copy
+imgui.set_window_focus()
+imgui.set_window_font_scale
+
+Ask
+
+Copy
+imgui.set_window_font_scale(scale)
+Parameter
+Type
+scale
+
+number
+
+imgui.push_font_scale
+
+Ask
+
+Copy
+imgui.push_font_scale(scale)
+Parameter
+Type
+scale
+
+number
+
+imgui.get_window_pos
+
+Ask
+
+Copy
+imgui.get_window_pos() -> number x
+returns x: , number y
+
+imgui.get_window_size
+
+Ask
+
+Copy
+imgui.get_window_size() -> number w
+returns w: , number h
+
+imgui.get_window_width
+
+Ask
+
+Copy
+imgui.get_window_width() -> number
+imgui.get_window_height
+
+Ask
+
+Copy
+imgui.get_window_height() -> number
+imgui.get_content_region_avail
+
+Ask
+
+Copy
+imgui.get_content_region_avail() -> number w
+returns w: , number h
+
+imgui.get_content_region_max
+
+Ask
+
+Copy
+imgui.get_content_region_max() -> number x
+returns x: , number y
+
+imgui.get_window_content_region_min
+
+Ask
+
+Copy
+imgui.get_window_content_region_min() -> number x
+returns x: , number y
+
+imgui.get_window_content_region_max
+
+Ask
+
+Copy
+imgui.get_window_content_region_max() -> number x
+returns x: , number y
+
+imgui.is_window_appearing
+
+Ask
+
+Copy
+imgui.is_window_appearing() -> boolean
+imgui.is_window_collapsed
+
+Ask
+
+Copy
+imgui.is_window_collapsed() -> boolean
+imgui.is_window_hovered
+
+Ask
+
+Copy
+imgui.is_window_hovered([flags]) -> boolean
+Parameter
+Type
+flags (optional)
+
+integer
+
+imgui.is_window_focused
+
+Ask
+
+Copy
+imgui.is_window_focused([flags]) -> boolean
+Parameter
+Type
+flags (optional)
+
+integer
+
+imgui.begin_child
+
+Ask
+
+Copy
+imgui.begin_child(id [, w [, h [, border [, flags]]]]) -> boolean
+Parameter
+Type
+id
+
+string
+
+w (optional)
+
+number
+
+h (optional)
+
+number
+
+border (optional)
+
+boolean
+
+flags (optional)
+
+integer
+
+imgui.end_child
+
+Ask
+
+Copy
+imgui.end_child()
+imgui.same_line
+
+Ask
+
+Copy
+imgui.same_line([offset [, spacing]])
+Parameter
+Type
+offset (optional)
+
+number
+
+spacing (optional)
+
+number
+
+imgui.separator
+
+Ask
+
+Copy
+imgui.separator()
+imgui.separator_text
+
+Ask
+
+Copy
+imgui.separator_text(text)
+Parameter
+Type
+text
+
+string
+
+imgui.spacing
+
+Ask
+
+Copy
+imgui.spacing()
+imgui.new_line
+
+Ask
+
+Copy
+imgui.new_line()
+imgui.dummy
+
+Ask
+
+Copy
+imgui.dummy(w, h)
+Parameter
+Type
+w
+
+number
+
+h
+
+number
+
+imgui.indent
+
+Ask
+
+Copy
+imgui.indent([width])
+Parameter
+Type
+width (optional)
+
+number
+
+imgui.unindent
+
+Ask
+
+Copy
+imgui.unindent([width])
+Parameter
+Type
+width (optional)
+
+number
+
+imgui.begin_group
+
+Ask
+
+Copy
+imgui.begin_group()
+imgui.end_group
+
+Ask
+
+Copy
+imgui.end_group()
+imgui.align_text_to_frame_padding
+
+Ask
+
+Copy
+imgui.align_text_to_frame_padding()
+imgui.set_cursor_pos
+
+Ask
+
+Copy
+imgui.set_cursor_pos(x, y)
+Parameter
+Type
+x
+
+number
+
+y
+
+number
+
+imgui.set_cursor_pos_x
+
+Ask
+
+Copy
+imgui.set_cursor_pos_x(x)
+Parameter
+Type
+x
+
+number
+
+imgui.set_cursor_pos_y
+
+Ask
+
+Copy
+imgui.set_cursor_pos_y(y)
+Parameter
+Type
+y
+
+number
+
+imgui.set_cursor_screen_pos
+
+Ask
+
+Copy
+imgui.set_cursor_screen_pos(x, y)
+Parameter
+Type
+x
+
+number
+
+y
+
+number
+
+imgui.get_cursor_pos
+
+Ask
+
+Copy
+imgui.get_cursor_pos() -> number x
+returns x: , number y
+
+imgui.get_cursor_pos_x
+
+Ask
+
+Copy
+imgui.get_cursor_pos_x() -> number
+imgui.get_cursor_pos_y
+
+Ask
+
+Copy
+imgui.get_cursor_pos_y() -> number
+imgui.get_cursor_screen_pos
+
+Ask
+
+Copy
+imgui.get_cursor_screen_pos() -> number x
+returns x: , number y
+
+imgui.get_cursor_start_pos
+
+Ask
+
+Copy
+imgui.get_cursor_start_pos() -> number x
+returns x: , number y
+
+imgui.push_item_width
+
+Ask
+
+Copy
+imgui.push_item_width(width)
+Parameter
+Type
+width
+
+number
+
+imgui.pop_item_width
+
+Ask
+
+Copy
+imgui.pop_item_width()
+imgui.set_next_item_width
+
+Ask
+
+Copy
+imgui.set_next_item_width(width)
+Parameter
+Type
+width
+
+number
+
+imgui.calc_item_width
+
+Ask
+
+Copy
+imgui.calc_item_width() -> number
+imgui.push_text_wrap_pos
+
+Ask
+
+Copy
+imgui.push_text_wrap_pos([x])
+Parameter
+Type
+x (optional)
+
+number
+
+imgui.pop_text_wrap_pos
+
+Ask
+
+Copy
+imgui.pop_text_wrap_pos()
+imgui.set_next_item_allow_overlap
+
+Ask
+
+Copy
+imgui.set_next_item_allow_overlap()
+imgui.set_item_allow_overlap
+
+Ask
+
+Copy
+imgui.set_item_allow_overlap()
+imgui.push_style_color
+
+Ask
+
+Copy
+imgui.push_style_color(index, r, g, b, a)
+Colour channels 0..255 (all of them in 0..1: taken as ImGui's fractions).
+
+Parameter
+Type
+index
+
+integer
+
+r
+
+number
+
+g
+
+number
+
+b
+
+number
+
+a
+
+number
+
+imgui.pop_style_color
+
+Ask
+
+Copy
+imgui.pop_style_color([count])
+Parameter
+Type
+count (optional)
+
+integer
+
+imgui.push_style_var_float
+
+Ask
+
+Copy
+imgui.push_style_var_float(index, value)
+Parameter
+Type
+index
+
+integer
+
+value
+
+number
+
+imgui.push_style_var
+
+Ask
+
+Copy
+imgui.push_style_var(index, x [, y])
+A pair var takes x, y; a single one x.
+
+Parameter
+Type
+index
+
+integer
+
+x
+
+number
+
+y (optional)
+
+number
+
+imgui.pop_style_var
+
+Ask
+
+Copy
+imgui.pop_style_var([count])
+Parameter
+Type
+count (optional)
+
+integer
+
+imgui.get_style_color
+
+Ask
+
+Copy
+imgui.get_style_color(index) -> number r
+Parameter
+Type
+index
+
+integer
+
+returns r: , number g, number b, number a
+
+imgui.get_style_color_name
+
+Ask
+
+Copy
+imgui.get_style_color_name(index) -> string
+Parameter
+Type
+index
+
+integer
+
+imgui.get_color_u32
+
+Ask
+
+Copy
+imgui.get_color_u32(index [, alpha]) -> integer
+Parameter
+Type
+index
+
+integer
+
+alpha (optional)
+
+number
+
+imgui.push_id
+
+Ask
+
+Copy
+imgui.push_id(id)
+Parameter
+Type
+id
+
+string|integer
+
+imgui.pop_id
+
+Ask
+
+Copy
+imgui.pop_id()
+imgui.get_id
+
+Ask
+
+Copy
+imgui.get_id(id) -> integer
+Parameter
+Type
+id
+
+string
+
+imgui.begin_disabled
+
+Ask
+
+Copy
+imgui.begin_disabled([disabled])
+Parameter
+Type
+disabled (optional)
+
+boolean
+
+imgui.end_disabled
+
+Ask
+
+Copy
+imgui.end_disabled()
+imgui.push_button_repeat
+
+Ask
+
+Copy
+imgui.push_button_repeat(repeat)
+Parameter
+Type
+repeat
+
+boolean
+
+imgui.pop_button_repeat
+
+Ask
+
+Copy
+imgui.pop_button_repeat()
+imgui.text
+
+Ask
+
+Copy
+imgui.text(text)
+Parameter
+Type
+text
+
+string
+
+imgui.text_disabled
+
+Ask
+
+Copy
+imgui.text_disabled(text)
+Parameter
+Type
+text
+
+string
+
+imgui.text_wrapped
+
+Ask
+
+Copy
+imgui.text_wrapped(text)
+Parameter
+Type
+text
+
+string
+
+imgui.text_colored
+
+Ask
+
+Copy
+imgui.text_colored(r, g, b, a, text)
+Colour channels 0..255 (all of them in 0..1: taken as fractions).
+
+Parameter
+Type
+r
+
+number
+
+g
+
+number
+
+b
+
+number
+
+a
+
+number
+
+text
+
+string
+
+imgui.label_text
+
+Ask
+
+Copy
+imgui.label_text(label, text)
+Parameter
+Type
+label
+
+string
+
+text
+
+string
+
+imgui.bullet
+
+Ask
+
+Copy
+imgui.bullet()
+imgui.bullet_text
+
+Ask
+
+Copy
+imgui.bullet_text(text)
+Parameter
+Type
+text
+
+string
+
+imgui.value
+
+Ask
+
+Copy
+imgui.value(prefix, value)
+Parameter
+Type
+prefix
+
+string
+
+value
+
+boolean
+
+imgui.button
+
+Ask
+
+Copy
+imgui.button(label [, w [, h]]) -> boolean
+Parameter
+Type
+label
+
+string
+
+w (optional)
+
+number
+
+h (optional)
+
+number
+
+imgui.small_button
+
+Ask
+
+Copy
+imgui.small_button(label) -> boolean
+Parameter
+Type
+label
+
+string
+
+imgui.invisible_button
+
+Ask
+
+Copy
+imgui.invisible_button(id, w, h [, flags]) -> boolean
+Parameter
+Type
+id
+
+string
+
+w
+
+number
+
+h
+
+number
+
+flags (optional)
+
+integer
+
+imgui.arrow_button
+
+Ask
+
+Copy
+imgui.arrow_button(id, direction) -> boolean
+Parameter
+Type
+id
+
+string
+
+direction
+
+integer
+
+imgui.checkbox
+
+Ask
+
+Copy
+imgui.checkbox(label, value) -> boolean value
+Parameter
+Type
+label
+
+string
+
+value
+
+boolean
+
+returns value: , boolean changed
+
+imgui.radio_button
+
+Ask
+
+Copy
+imgui.radio_button(label, active) -> boolean
+Parameter
+Type
+label
+
+string
+
+active
+
+boolean
+
+imgui.slider_float
+
+Ask
+
+Copy
+imgui.slider_float(label, value, min, max [, format]) -> number value
+Parameter
+Type
+label
+
+string
+
+value
+
+number
+
+min
+
+number
+
+max
+
+number
+
+format (optional)
+
+string
+
+returns value: , boolean changed
+
+imgui.slider_int
+
+Ask
+
+Copy
+imgui.slider_int(label, value, min, max [, format]) -> integer value
+Parameter
+Type
+label
+
+string
+
+value
+
+integer
+
+min
+
+integer
+
+max
+
+integer
+
+format (optional)
+
+string
+
+returns value: , boolean changed
+
+imgui.drag_float
+
+Ask
+
+Copy
+imgui.drag_float(label, value [, speed [, min [, max [, format]]]]) -> number value
+Parameter
+Type
+label
+
+string
+
+value
+
+number
+
+speed (optional)
+
+number
+
+min (optional)
+
+number
+
+max (optional)
+
+number
+
+format (optional)
+
+string
+
+returns value: , boolean changed
+
+imgui.drag_int
+
+Ask
+
+Copy
+imgui.drag_int(label, value [, speed [, min [, max]]]) -> integer value
+Parameter
+Type
+label
+
+string
+
+value
+
+integer
+
+speed (optional)
+
+number
+
+min (optional)
+
+integer
+
+max (optional)
+
+integer
+
+returns value: , boolean changed
+
+imgui.input_float
+
+Ask
+
+Copy
+imgui.input_float(label, value [, step [, step_fast [, format]]]) -> number value
+Parameter
+Type
+label
+
+string
+
+value
+
+number
+
+step (optional)
+
+number
+
+step_fast (optional)
+
+number
+
+format (optional)
+
+string
+
+returns value: , boolean changed
+
+imgui.input_int
+
+Ask
+
+Copy
+imgui.input_int(label, value [, step [, step_fast]]) -> integer value
+Parameter
+Type
+label
+
+string
+
+value
+
+integer
+
+step (optional)
+
+integer
+
+step_fast (optional)
+
+integer
+
+returns value: , boolean changed
+
+imgui.input_text
+
+Ask
+
+Copy
+imgui.input_text(label, text [, cap [, flags]]) -> string text
+The text after the edit, and whether it changed.
+
+Parameter
+Type
+label
+
+string
+
+text
+
+string
+
+cap (optional)
+
+integer
+
+flags (optional)
+
+integer
+
+returns text: , boolean changed
+
+imgui.input_text_with_hint
+
+Ask
+
+Copy
+imgui.input_text_with_hint(label, hint, text [, cap [, flags]]) -> string text
+Parameter
+Type
+label
+
+string
+
+hint
+
+string
+
+text
+
+string
+
+cap (optional)
+
+integer
+
+flags (optional)
+
+integer
+
+returns text: , boolean changed
+
+imgui.input_text_multiline
+
+Ask
+
+Copy
+imgui.input_text_multiline(label, text [, w [, h [, cap [, flags]]]]) -> string text
+Parameter
+Type
+label
+
+string
+
+text
+
+string
+
+w (optional)
+
+number
+
+h (optional)
+
+number
+
+cap (optional)
+
+integer
+
+flags (optional)
+
+integer
+
+returns text: , boolean changed
+
+imgui.combo
+
+Ask
+
+Copy
+imgui.combo(label, current, items [, shown]) -> integer value
+0-based index, as the legacy's.
+
+Parameter
+Type
+label
+
+string
+
+current
+
+integer
+
+items
+
+table
+
+shown (optional)
+
+integer
+
+returns value: , boolean changed
+
+imgui.begin_combo
+
+Ask
+
+Copy
+imgui.begin_combo(label, preview [, flags]) -> boolean
+Parameter
+Type
+label
+
+string
+
+preview
+
+string
+
+flags (optional)
+
+integer
+
+imgui.end_combo
+
+Ask
+
+Copy
+imgui.end_combo()
+imgui.selectable
+
+Ask
+
+Copy
+imgui.selectable(label [, selected [, w [, h [, flags]]]]) -> boolean
+Parameter
+Type
+label
+
+string
+
+selected (optional)
+
+boolean
+
+w (optional)
+
+number
+
+h (optional)
+
+number
+
+flags (optional)
+
+integer
+
+imgui.begin_list_box
+
+Ask
+
+Copy
+imgui.begin_list_box(label [, w [, h]]) -> boolean
+Parameter
+Type
+label
+
+string
+
+w (optional)
+
+number
+
+h (optional)
+
+number
+
+imgui.end_list_box
+
+Ask
+
+Copy
+imgui.end_list_box()
+imgui.color_edit4
+
+Ask
+
+Copy
+imgui.color_edit4(label, r, g, b, a [, flags]) -> number r
+Parameter
+Type
+label
+
+string
+
+r
+
+number
+
+g
+
+number
+
+b
+
+number
+
+a
+
+number
+
+flags (optional)
+
+integer
+
+returns r: , number g, number b, number a, boolean changed
+
+imgui.color_button
+
+Ask
+
+Copy
+imgui.color_button(id, r, g, b, a [, w [, h]]) -> boolean
+Search
+Parameter
+Type
+id
+
+string
+
+r
+
+number
+
+g
+
+number
+
+b
+
+number
+
+a
+
+number
+
+w (optional)
+
+number
+
+h (optional)
+
+number
+
+imgui.progress_bar
+
+Ask
+
+Copy
+imgui.progress_bar(fraction [, w [, h [, overlay]]])
+Parameter
+Type
+fraction
+
+number
+
+w (optional)
+
+number
+
+h (optional)
+
+number
+
+overlay (optional)
+
+string
+
+imgui.plot_lines
+
+Ask
+
+Copy
+imgui.plot_lines(label, values [, overlay [, min [, max [, w [, h]]]]])
+Search
+Parameter
+Type
+label
+
+string
+
+values
+
+number[]
+
+overlay (optional)
+
+string
+
+min (optional)
+
+number
+
+max (optional)
+
+number
+
+w (optional)
+
+number
+
+h (optional)
+
+number
+
+imgui.plot_histogram
+
+Ask
+
+Copy
+imgui.plot_histogram(label, values [, overlay [, min [, max [, w [, h]]]]])
+Search
+Parameter
+Type
+label
+
+string
+
+values
+
+number[]
+
+overlay (optional)
+
+string
+
+min (optional)
+
+number
+
+max (optional)
+
+number
+
+w (optional)
+
+number
+
+h (optional)
+
+number
+
+imgui.tree_node
+
+Ask
+
+Copy
+imgui.tree_node(label) -> boolean
+Parameter
+Type
+label
+
+string
+
+imgui.tree_node_ex
+
+Ask
+
+Copy
+imgui.tree_node_ex(label [, flags]) -> boolean
+Parameter
+Type
+label
+
+string
+
+flags (optional)
+
+integer
+
+imgui.tree_push
+
+Ask
+
+Copy
+imgui.tree_push(id)
+Parameter
+Type
+id
+
+string
+
+imgui.tree_pop
+
+Ask
+
+Copy
+imgui.tree_pop()
+imgui.get_tree_node_to_label_spacing
+
+Ask
+
+Copy
+imgui.get_tree_node_to_label_spacing() -> number
+imgui.set_next_item_open
+
+Ask
+
+Copy
+imgui.set_next_item_open(open [, cond])
+Parameter
+Type
+open
+
+boolean
+
+cond (optional)
+
+integer
+
+imgui.collapsing_header
+
+Ask
+
+Copy
+imgui.collapsing_header(label [, flags]) -> boolean
+Parameter
+Type
+label
+
+string
+
+flags (optional)
+
+integer
+
+imgui.begin_tab_bar
+
+Ask
+
+Copy
+imgui.begin_tab_bar(id [, flags]) -> boolean
+Parameter
+Type
+id
+
+string
+
+flags (optional)
+
+integer
+
+imgui.end_tab_bar
+
+Ask
+
+Copy
+imgui.end_tab_bar()
+imgui.begin_tab_item
+
+Ask
+
+Copy
+imgui.begin_tab_item(label [, closeable [, flags]]) -> boolean visible
+Parameter
+Type
+label
+
+string
+
+closeable (optional)
+
+boolean
+
+flags (optional)
+
+integer
+
+returns visible: , boolean open
+
+imgui.end_tab_item
+
+Ask
+
+Copy
+imgui.end_tab_item()
+imgui.tab_item_button
+
+Ask
+
+Copy
+imgui.tab_item_button(label [, flags]) -> boolean
+Parameter
+Type
+label
+
+string
+
+flags (optional)
+
+integer
+
+imgui.set_tab_item_closed
+
+Ask
+
+Copy
+imgui.set_tab_item_closed(label)
+Parameter
+Type
+label
+
+string
+
+imgui.begin_table
+
+Ask
+
+Copy
+imgui.begin_table(id, columns [, flags [, w [, h]]]) -> boolean
+Parameter
+Type
+id
+
+string
+
+columns
+
+integer
+
+flags (optional)
+
+integer
+
+w (optional)
+
+number
+
+h (optional)
+
+number
+
+imgui.end_table
+
+Ask
+
+Copy
+imgui.end_table()
+imgui.table_setup_column
+
+Ask
+
+Copy
+imgui.table_setup_column(label [, flags [, width]])
+Parameter
+Type
+label
+
+string
+
+flags (optional)
+
+integer
+
+width (optional)
+
+number
+
+imgui.table_setup_scroll_freeze
+
+Ask
+
+Copy
+imgui.table_setup_scroll_freeze(columns, rows)
+Parameter
+Type
+columns
+
+integer
+
+rows
+
+integer
+
+imgui.table_headers_row
+
+Ask
+
+Copy
+imgui.table_headers_row()
+imgui.table_header
+
+Ask
+
+Copy
+imgui.table_header(label)
+Parameter
+Type
+label
+
+string
+
+imgui.table_next_row
+
+Ask
+
+Copy
+imgui.table_next_row([flags [, height]])
+Parameter
+Type
+flags (optional)
+
+integer
+
+height (optional)
+
+number
+
+imgui.table_next_column
+
+Ask
+
+Copy
+imgui.table_next_column() -> boolean
+imgui.table_set_column_index
+
+Ask
+
+Copy
+imgui.table_set_column_index(column) -> boolean
+Parameter
+Type
+column
+
+integer
+
+imgui.table_get_column_count
+
+Ask
+
+Copy
+imgui.table_get_column_count() -> integer
+imgui.table_get_column_index
+
+Ask
+
+Copy
+imgui.table_get_column_index() -> integer
+imgui.table_get_row_index
+
+Ask
+
+Copy
+imgui.table_get_row_index() -> integer
+imgui.table_set_bg_color
+
+Ask
+
+Copy
+imgui.table_set_bg_color(target, r, g, b, a [, column])
+Parameter
+Type
+target
+
+integer
+
+r
+
+number
+
+g
+
+number
+
+b
+
+number
+
+a
+
+number
+
+column (optional)
+
+integer
+
+imgui.columns
+
+Ask
+
+Copy
+imgui.columns([count [, id [, border]]])
+Parameter
+Type
+count (optional)
+
+integer
+
+id (optional)
+
+string
+
+border (optional)
+
+boolean
+
+imgui.next_column
+
+Ask
+
+Copy
+imgui.next_column()
+imgui.end_columns
+
+Ask
+
+Copy
+imgui.end_columns()
+imgui.get_column_index
+
+Ask
+
+Copy
+imgui.get_column_index() -> integer
+imgui.get_columns_count
+
+Ask
+
+Copy
+imgui.get_columns_count() -> integer
+imgui.get_column_width
+
+Ask
+
+Copy
+imgui.get_column_width([column]) -> number
+Parameter
+Type
+column (optional)
+
+integer
+
+imgui.set_column_width
+
+Ask
+
+Copy
+imgui.set_column_width(column, width)
+Parameter
+Type
+column
+
+integer
+
+width
+
+number
+
+imgui.get_column_offset
+
+Ask
+
+Copy
+imgui.get_column_offset([column]) -> number
+Parameter
+Type
+column (optional)
+
+integer
+
+imgui.set_column_offset
+
+Ask
+
+Copy
+imgui.set_column_offset(column, offset)
+Parameter
+Type
+column
+
+integer
+
+offset
+
+number
+
+imgui.open_popup
+
+Ask
+
+Copy
+imgui.open_popup(id)
+Parameter
+Type
+id
+
+string
+
+imgui.begin_popup
+
+Ask
+
+Copy
+imgui.begin_popup(id [, flags]) -> boolean
+Parameter
+Type
+id
+
+string
+
+flags (optional)
+
+integer
+
+imgui.begin_popup_modal
+
+Ask
+
+Copy
+imgui.begin_popup_modal(title [, open [, flags]]) -> boolean visible
+Parameter
+Type
+title
+
+string
+
+open (optional)
+
+boolean
+
+flags (optional)
+
+integer
+
+returns visible: , boolean open
+
+imgui.begin_popup_context_item
+
+Ask
+
+Copy
+imgui.begin_popup_context_item([id]) -> boolean
+Parameter
+Type
+id (optional)
+
+string
+
+imgui.begin_popup_context_window
+
+Ask
+
+Copy
+imgui.begin_popup_context_window([id]) -> boolean
+Parameter
+Type
+id (optional)
+
+string
+
+imgui.end_popup
+
+Ask
+
+Copy
+imgui.end_popup()
+imgui.close_current_popup
+
+Ask
+
+Copy
+imgui.close_current_popup()
+imgui.is_popup_open
+
+Ask
+
+Copy
+imgui.is_popup_open(id) -> boolean
+Parameter
+Type
+id
+
+string
+
+imgui.set_tooltip
+
+Ask
+
+Copy
+imgui.set_tooltip(text)
+Parameter
+Type
+text
+
+string
+
+imgui.set_item_tooltip
+
+Ask
+
+Copy
+imgui.set_item_tooltip(text)
+Parameter
+Type
+text
+
+string
+
+imgui.begin_tooltip
+
+Ask
+
+Copy
+imgui.begin_tooltip() -> boolean
+imgui.begin_item_tooltip
+
+Ask
+
+Copy
+imgui.begin_item_tooltip() -> boolean
+imgui.end_tooltip
+
+Ask
+
+Copy
+imgui.end_tooltip()
+imgui.begin_menu_bar
+
+Ask
+
+Copy
+imgui.begin_menu_bar() -> boolean
+imgui.end_menu_bar
+
+Ask
+
+Copy
+imgui.end_menu_bar()
+imgui.begin_menu
+
+Ask
+
+Copy
+imgui.begin_menu(label [, enabled]) -> boolean
+Parameter
+Type
+label
+
+string
+
+enabled (optional)
+
+boolean
+
+imgui.end_menu
+
+Ask
+
+Copy
+imgui.end_menu()
+imgui.menu_item
+
+Ask
+
+Copy
+imgui.menu_item(label [, shortcut [, selected [, enabled]]]) -> boolean activated
+Parameter
+Type
+label
+
+string
+
+shortcut (optional)
+
+string
+
+selected (optional)
+
+boolean
+
+enabled (optional)
+
+boolean
+
+returns activated: , boolean selected
+
+imgui.is_item_hovered
+
+Ask
+
+Copy
+imgui.is_item_hovered([flags]) -> boolean
+Parameter
+Type
+flags (optional)
+
+integer
+
+imgui.is_item_clicked
+
+Ask
+
+Copy
+imgui.is_item_clicked([button]) -> boolean
+Parameter
+Type
+button (optional)
+
+integer
+
+imgui.is_item_active
+
+Ask
+
+Copy
+imgui.is_item_active() -> boolean
+imgui.is_item_activated
+
+Ask
+
+Copy
+imgui.is_item_activated() -> boolean
+imgui.is_item_deactivated
+
+Ask
+
+Copy
+imgui.is_item_deactivated() -> boolean
+imgui.is_item_deactivated_after_edit
+
+Ask
+
+Copy
+imgui.is_item_deactivated_after_edit() -> boolean
+imgui.is_item_edited
+
+Ask
+
+Copy
+imgui.is_item_edited() -> boolean
+imgui.is_item_focused
+
+Ask
+
+Copy
+imgui.is_item_focused() -> boolean
+imgui.is_item_visible
+
+Ask
+
+Copy
+imgui.is_item_visible() -> boolean
+imgui.is_item_toggled_open
+
+Ask
+
+Copy
+imgui.is_item_toggled_open() -> boolean
+imgui.is_any_item_active
+
+Ask
+
+Copy
+imgui.is_any_item_active() -> boolean
+imgui.is_any_item_hovered
+
+Ask
+
+Copy
+imgui.is_any_item_hovered() -> boolean
+imgui.is_any_item_focused
+
+Ask
+
+Copy
+imgui.is_any_item_focused() -> boolean
+imgui.get_item_id
+
+Ask
+
+Copy
+imgui.get_item_id() -> integer
+imgui.get_item_rect_min
+
+Ask
+
+Copy
+imgui.get_item_rect_min() -> number x
+returns x: , number y
+
+imgui.get_item_rect_max
+
+Ask
+
+Copy
+imgui.get_item_rect_max() -> number x
+returns x: , number y
+
+imgui.get_item_rect_size
+
+Ask
+
+Copy
+imgui.get_item_rect_size() -> number w
+returns w: , number h
+
+imgui.set_item_default_focus
+
+Ask
+
+Copy
+imgui.set_item_default_focus()
+imgui.set_keyboard_focus_here
+
+Ask
+
+Copy
+imgui.set_keyboard_focus_here([offset])
+Parameter
+Type
+offset (optional)
+
+integer
+
+imgui.is_rect_visible
+
+Ask
+
+Copy
+imgui.is_rect_visible(w, h) -> boolean
+Parameter
+Type
+w
+
+number
+
+h
+
+number
+
+imgui.is_mouse_hovering_rect
+
+Ask
+
+Copy
+imgui.is_mouse_hovering_rect(x1, y1, x2, y2 [, clip]) -> boolean
+Parameter
+Type
+x1
+
+number
+
+y1
+
+number
+
+x2
+
+number
+
+y2
+
+number
+
+clip (optional)
+
+boolean
+
+imgui.get_mouse_pos
+
+Ask
+
+Copy
+imgui.get_mouse_pos() -> number x
+returns x: , number y
+
+imgui.get_mouse_pos_on_opening_current_popup
+
+Ask
+
+Copy
+imgui.get_mouse_pos_on_opening_current_popup() -> number x
+returns x: , number y
+
+imgui.is_mouse_down
+
+Ask
+
+Copy
+imgui.is_mouse_down([button]) -> boolean
+Parameter
+Type
+button (optional)
+
+integer
+
+imgui.is_mouse_clicked
+
+Ask
+
+Copy
+imgui.is_mouse_clicked([button]) -> boolean
+Parameter
+Type
+button (optional)
+
+integer
+
+imgui.is_mouse_released
+
+Ask
+
+Copy
+imgui.is_mouse_released([button]) -> boolean
+Parameter
+Type
+button (optional)
+
+integer
+
+imgui.is_mouse_double_clicked
+
+Ask
+
+Copy
+imgui.is_mouse_double_clicked([button]) -> boolean
+Parameter
+Type
+button (optional)
+
+integer
+
+imgui.is_mouse_dragging
+
+Ask
+
+Copy
+imgui.is_mouse_dragging([button [, threshold]]) -> boolean
+Parameter
+Type
+button (optional)
+
+integer
+
+threshold (optional)
+
+number
+
+imgui.get_mouse_clicked_count
+
+Ask
+
+Copy
+imgui.get_mouse_clicked_count([button]) -> integer
+Parameter
+Type
+button (optional)
+
+integer
+
+imgui.get_mouse_drag_delta
+
+Ask
+
+Copy
+imgui.get_mouse_drag_delta([button]) -> number dx
+Parameter
+Type
+button (optional)
+
+integer
+
+returns dx: , number dy
+
+imgui.reset_mouse_drag_delta
+
+Ask
+
+Copy
+imgui.reset_mouse_drag_delta([button])
+Parameter
+Type
+button (optional)
+
+integer
+
+imgui.is_any_mouse_down
+
+Ask
+
+Copy
+imgui.is_any_mouse_down() -> boolean
+imgui.get_mouse_cursor
+
+Ask
+
+Copy
+imgui.get_mouse_cursor() -> integer
+imgui.set_mouse_cursor
+
+Ask
+
+Copy
+imgui.set_mouse_cursor(cursor) -> boolean
+Parameter
+Type
+cursor
+
+integer
+
+imgui.is_key_down
+
+Ask
+
+Copy
+imgui.is_key_down(key) -> boolean
+Parameter
+Type
+key
+
+integer
+
+imgui.is_key_pressed
+
+Ask
+
+Copy
+imgui.is_key_pressed(key [, repeat]) -> boolean
+Parameter
+Type
+key
+
+integer
+
+repeat (optional)
+
+boolean
+
+imgui.is_key_released
+
+Ask
+
+Copy
+imgui.is_key_released(key) -> boolean
+Parameter
+Type
+key
+
+integer
+
+imgui.get_key_name
+
+Ask
+
+Copy
+imgui.get_key_name(key) -> string
+Parameter
+Type
+key
+
+integer
+
+imgui.set_next_frame_want_capture_keyboard
+
+Ask
+
+Copy
+imgui.set_next_frame_want_capture_keyboard(want)
+Parameter
+Type
+want
+
+boolean
+
+imgui.set_next_frame_want_capture_mouse
+
+Ask
+
+Copy
+imgui.set_next_frame_want_capture_mouse(want)
+Parameter
+Type
+want
+
+boolean
+
+imgui.get_frame_height
+
+Ask
+
+Copy
+imgui.get_frame_height() -> number
+imgui.get_frame_height_with_spacing
+
+Ask
+
+Copy
+imgui.get_frame_height_with_spacing() -> number
+imgui.get_text_line_height
+
+Ask
+
+Copy
+imgui.get_text_line_height() -> number
+imgui.get_text_line_height_with_spacing
+
+Ask
+
+Copy
+imgui.get_text_line_height_with_spacing() -> number
+imgui.get_font_size
+
+Ask
+
+Copy
+imgui.get_font_size() -> number
+imgui.calc_text_size
+
+Ask
+
+Copy
+imgui.calc_text_size(text [, wrap]) -> number w
+Parameter
+Type
+text
+
+string
+
+wrap (optional)
+
+number
+
+returns w: , number h
+
+imgui.get_scroll_x
+
+Ask
+
+Copy
+imgui.get_scroll_x() -> number
+imgui.get_scroll_y
+
+Ask
+
+Copy
+imgui.get_scroll_y() -> number
+imgui.get_scroll_max_x
+
+Ask
+
+Copy
+imgui.get_scroll_max_x() -> number
+imgui.get_scroll_max_y
+
+Ask
+
+Copy
+imgui.get_scroll_max_y() -> number
+imgui.set_scroll_x
+
+Ask
+
+Copy
+imgui.set_scroll_x(x)
+Parameter
+Type
+x
+
+number
+
+imgui.set_scroll_y
+
+Ask
+
+Copy
+imgui.set_scroll_y(y)
+Parameter
+Type
+y
+
+number
+
+imgui.set_scroll_here_x
+
+Ask
+
+Copy
+imgui.set_scroll_here_x([ratio])
+Parameter
+Type
+ratio (optional)
+
+number
+
+imgui.set_scroll_here_y
+
+Ask
+
+Copy
+imgui.set_scroll_here_y([ratio])
+Parameter
+Type
+ratio (optional)
+
+number
+
+imgui.set_scroll_from_pos_x
+
+Ask
+
+Copy
+imgui.set_scroll_from_pos_x(x [, ratio])
+Parameter
+Type
+x
+
+number
+
+ratio (optional)
+
+number
+
+imgui.set_scroll_from_pos_y
+
+Ask
+
+Copy
+imgui.set_scroll_from_pos_y(y [, ratio])
+Parameter
+Type
+y
+
+number
+
+ratio (optional)
+
+number
+
+imgui.get_time
+
+Ask
+
+Copy
+imgui.get_time() -> number
+imgui.get_frame_count
+
+Ask
+
+Copy
+imgui.get_frame_count() -> integer
+imgui.get_version
+
+Ask
+
+Copy
+imgui.get_version() -> string
+imgui.get_display_size
+
+Ask
+
+Copy
+imgui.get_display_size() -> number w
+returns w: , number h
+
+imgui.get_clipboard_text
+
+Ask
+
+Copy
+imgui.get_clipboard_text() -> string
+imgui.set_clipboard_text
+
+Ask
+
+Copy
+imgui.set_clipboard_text(text)
+Parameter
+Type
+text
+
+string
+
+imgui.color_convert_float4_to_u32
+
+Ask
+
+Copy
+imgui.color_convert_float4_to_u32(r, g, b, a) -> integer
+Parameter
+Type
+r
+
+number
+
+g
+
+number
+
+b
+
+number
+
+a
+
+number
+
+imgui.push_clip_rect
+
+Ask
+
+Copy
+imgui.push_clip_rect(x1, y1, x2, y2 [, intersect])
+Parameter
+Type
+x1
+
+number
+
+y1
+
+number
+
+x2
+
+number
+
+y2
+
+number
+
+intersect (optional)
+
+boolean
+
+imgui.pop_clip_rect
+
+Ask
+
+Copy
+imgui.pop_clip_rect()
+imgui.image
+
+Ask
+
+Copy
+imgui.image(id, w, h [, u0 [, v0 [, u1 [, v1]]]])
+A picture render.load_image / render.load_svg_icon answered; the space is kept until its texture is up.
+
+Search
+Parameter
+Type
+id
+
+integer
+
+w
+
+number
+
+h
+
+number
+
+u0 (optional)
+
+number
+
+v0 (optional)
+
+number
+
+u1 (optional)
+
+number
+
+v1 (optional)
+
+number
+
+imgui.image_ptr
+
+Ask
+
+Copy
+imgui.image_ptr(id, w, h [, u0 [, v0 [, u1 [, v1]]]])
+The legacy's name for image (load_svg_icon answers a number here).
+
+Search
+Parameter
+Type
+id
+
+integer
+
+w
+
+number
+
+h
+
+number
+
+u0 (optional)
+
+number
+
+v0 (optional)
+
+number
+
+u1 (optional)
+
+number
+
+v1 (optional)
+
+number
+
+imgui.image_button
+
+Ask
+
+Copy
+imgui.image_button(id, picture, w, h)
+Parameter
+Type
+id
+
+string
+
+picture
+
+integer
+
+w
+
+number
+
+h
+
+number
+
+imgui.image_button_ptr
+
+Ask
+
+Copy
+imgui.image_button_ptr(id, picture, w, h)
+Parameter
+Type
+id
+
+string
+
+picture
+
+integer
+
+w
+
+number
+
+h
+
+number
+
+imgui.dl_add_line
+
+Ask
+
+Copy
+imgui.dl_add_line(x1, y1, x2, y2, r, g, b, a [, thickness])
+Search
+Parameter
+Type
+x1
+
+number
+
+y1
+
+number
+
+x2
+
+number
+
+y2
+
+number
+
+r
+
+number
+
+g
+
+number
+
+b
+
+number
+
+a
+
+number
+
+thickness (optional)
+
+number
+
+imgui.dl_add_rect
+
+Ask
+
+Copy
+imgui.dl_add_rect(x1, y1, x2, y2, r, g, b, a [, rounding [, thickness]])
+Search
+Parameter
+Type
+x1
+
+number
+
+y1
+
+number
+
+x2
+
+number
+
+y2
+
+number
+
+r
+
+number
+
+g
+
+number
+
+b
+
+number
+
+a
+
+number
+
+rounding (optional)
+
+number
+
+thickness (optional)
+
+number
+
+imgui.dl_add_rect_filled
+
+Ask
+
+Copy
+imgui.dl_add_rect_filled(x1, y1, x2, y2, r, g, b, a [, rounding])
+Search
+Parameter
+Type
+x1
+
+number
+
+y1
+
+number
+
+x2
+
+number
+
+y2
+
+number
+
+r
+
+number
+
+g
+
+number
+
+b
+
+number
+
+a
+
+number
+
+rounding (optional)
+
+number
+
+imgui.dl_add_rect_filled_multicolor
+
+Ask
+
+Copy
+imgui.dl_add_rect_filled_multicolor(x1, y1, x2, y2, tl, tr, br, bl) -> boolean
+Search
+Parameter
+Type
+x1
+
+number
+
+y1
+
+number
+
+x2
+
+number
+
+y2
+
+number
+
+tl
+
+table
+
+tr
+
+table
+
+br
+
+table
+
+bl
+
+table
+
+imgui.dl_add_circle
+
+Ask
+
+Copy
+imgui.dl_add_circle(x, y, radius, r, g, b, a [, segments [, thickness]])
+Search
+Parameter
+Type
+x
+
+number
+
+y
+
+number
+
+radius
+
+number
+
+r
+
+number
+
+g
+
+number
+
+b
+
+number
+
+a
+
+number
+
+segments (optional)
+
+integer
+
+thickness (optional)
+
+number
+
+imgui.dl_add_circle_filled
+
+Ask
+
+Copy
+imgui.dl_add_circle_filled(x, y, radius, r, g, b, a [, segments])
+Search
+Parameter
+Type
+x
+
+number
+
+y
+
+number
+
+radius
+
+number
+
+r
+
+number
+
+g
+
+number
+
+b
+
+number
+
+a
+
+number
+
+segments (optional)
+
+integer
+
+imgui.dl_add_triangle
+
+Ask
+
+Copy
+imgui.dl_add_triangle(x1, y1, x2, y2, x3, y3, r, g, b, a [, thickness])
+Search
+Parameter
+Type
+x1
+
+number
+
+y1
+
+number
+
+x2
+
+number
+
+y2
+
+number
+
+x3
+
+number
+
+y3
+
+number
+
+r
+
+number
+
+g
+
+number
+
+b
+
+number
+
+a
+
+number
+
+thickness (optional)
+
+number
+
+imgui.dl_add_triangle_filled
+
+Ask
+
+Copy
+imgui.dl_add_triangle_filled(x1, y1, x2, y2, x3, y3, r, g, b, a)
+Search
+Parameter
+Type
+x1
+
+number
+
+y1
+
+number
+
+x2
+
+number
+
+y2
+
+number
+
+x3
+
+number
+
+y3
+
+number
+
+r
+
+number
+
+g
+
+number
+
+b
+
+number
+
+a
+
+number
+
+imgui.dl_add_text
+
+Ask
+
+Copy
+imgui.dl_add_text(x, y, r, g, b, a, text)
+Search
+Parameter
+Type
+x
+
+number
+
+y
+
+number
+
+r
+
+number
+
+g
+
+number
+
+b
+
+number
+
+a
+
+number
+
+text
+
+string
+
+imgui.dl_add_image
+
+Ask
+
+Copy
+imgui.dl_add_image(id, x1, y1, x2, y2 [, r [, g [, b [, a [, rounding]]]]])
+A picture where it is put, the layout untouched.
+
+Search
+Parameter
+Type
+id
+
+integer
+
+x1
+
+number
+
+y1
+
+number
+
+x2
+
+number
+
+y2
+
+number
+
+r (optional)
+
+number
+
+g (optional)
+
+number
+
+b (optional)
+
+number
+
+a (optional)
+
+number
+
+rounding (optional)
+
+number
+
+imgui.dl_push_clip_rect
+
+Ask
+
+Copy
+imgui.dl_push_clip_rect(x1, y1, x2, y2 [, intersect])
+Parameter
+Type
+x1
+
+number
+
+y1
+
+number
+
+x2
+
+number
+
+y2
+
+number
+
+intersect (optional)
+
+boolean
+
+imgui.dl_pop_clip_rect
+
+Ask
+
+Copy
+imgui.dl_pop_clip_rect()
+imgui.dl_add_background_blur
+
+Ask
+
+Copy
+imgui.dl_add_background_blur(x1, y1, x2, y2 [, rounding [, alpha]])
+The legacy blurred; this darkens what is behind.
+
+Parameter
+Type
+x1
+
+number
+
+y1
+
+number
+
+x2
+
+number
+
+y2
+
+number
+
+rounding (optional)
+
+number
+
+alpha (optional)
+
+number
+
+Examples
+A window
+
+Ask
+
+Copy
+local amount = 0.5
+client.set_callback("on_imgui", function()     -- imgui works in on_imgui only
+    imgui.set_next_window_size(320, 160, imgui.Cond_FirstUseEver)
+    if imgui.begin("My window") then
+        imgui.text("Hello")
+        amount = imgui.slider_float("Amount", amount, 0, 1)
+        if imgui.button("Click me") then print("clicked") end
+    end
+    imgui.end_window()                         -- after begin, whatever it answered
+end)
+render
+screen pixels, 0..255 colour channels. Calls record this frame's picture; the render thread draws it.
+
+render.line
+
+Ask
+
+Copy
+render.line(x1, y1, x2, y2, r, g, b, a [, thickness])
+Parameter
+Type
+thickness (optional)
+
+number
+
+default 1
+
+render.rect
+
+Ask
+
+Copy
+render.rect(x, y, w, h, r, g, b, a [, rounding [, thickness]])
+Parameter
+Type
+rounding (optional)
+
+number
+
+default 0
+
+thickness (optional)
+
+number
+
+default 1
+
+render.filled_rect
+
+Ask
+
+Copy
+render.filled_rect(x, y, w, h, r, g, b, a [, rounding])
+Parameter
+Type
+rounding (optional)
+
+number
+
+default 0
+
+render.gradient_rect
+
+Ask
+
+Copy
+render.gradient_rect(x, y, w, h, r1, g1, b1, a1, r2, g2, b2, a2 [, horizontal])
+From the first colour to the second; left to right when horizontal, top to bottom otherwise.
+
+Parameter
+Type
+horizontal (optional)
+
+boolean
+
+default false
+
+render.circle
+
+Ask
+
+Copy
+render.circle(x, y, radius, r, g, b, a [, segments])
+Parameter
+Type
+segments (optional)
+
+integer
+
+default 24
+
+render.filled_circle
+
+Ask
+
+Copy
+render.filled_circle(x, y, radius, r, g, b, a [, segments])
+Parameter
+Type
+segments (optional)
+
+integer
+
+default 24
+
+render.line_3d
+
+Ask
+
+Copy
+render.line_3d(x1, y1, z1, x2, y2, z2, r, g, b, a [, thickness])
+A line between two points of the world; nothing when either is off the screen.
+
+Parameter
+Type
+thickness (optional)
+
+number
+
+default 1
+
+render.circle_3d
+
+Ask
+
+Copy
+render.circle_3d(x, y, z, radius, r, g, b, a [, segments [, thickness]])
+A ring lying on the ground round a point of the world; the part on the screen is drawn.
+
+Parameter
+Type
+segments (optional)
+
+integer
+
+default 48 (3..128)
+
+thickness (optional)
+
+number
+
+default 1
+
+render.filled_circle_3d
+
+Ask
+
+Copy
+render.filled_circle_3d(x, y, z, radius, r, g, b, a [, segments])
+The ring's face.
+
+Parameter
+Type
+segments (optional)
+
+integer
+
+default 48 (3..128)
+
+render.circle_filled_3d
+
+Ask
+
+Copy
+render.circle_filled_3d(x, y, z, radius, r, g, b, a [, segments])
+render.filled_circle_3d by another name.
+
+Parameter
+Type
+segments (optional)
+
+integer
+
+default 48 (3..128)
+
+render.circle_fade_3d
+
+Ask
+
+Copy
+render.circle_fade_3d(x, y, z, radius, ri, gi, bi, ai, ro, go, bo, ao [, segments])
+A ring on the ground filled from the inner colour at its middle to the outer at its edge; nothing unless the whole ring is on the screen.
+
+Parameter
+Type
+segments (optional)
+
+integer
+
+default 48 (3..128)
+
+render.gradient_rect_4
+
+Ask
+
+Copy
+render.gradient_rect_4(x, y, w, h, r1, g1, b1, a1, r2, g2, b2, a2, r3, g3, b3, a3, r4, g4, b4, a4)
+A colour at each corner: top-left, top-right, bottom-right, bottom-left.
+
+render.gradient_rect_4_rounded
+
+Ask
+
+Copy
+render.gradient_rect_4_rounded(x, y, w, h, r1, g1, b1, a1, r2, g2, b2, a2, r3, g3, b3, a3, r4, g4, b4, a4, rounding [, bg_r [, bg_g [, bg_b [, bg_a [, corner_flags]]]]])
+render.gradient_rect_4 with rounded corners. The background colour the legacy masked corners with is taken and not needed.
+
+Parameter
+Type
+bg_r (optional)
+
+integer
+
+bg_g (optional)
+
+integer
+
+bg_b (optional)
+
+integer
+
+bg_a (optional)
+
+integer
+
+corner_flags (optional)
+
+integer
+
+16 top-left, 32 top-right, 64 bottom-left, 128 bottom-right; default 240 (all)
+
+render.gradient_rect_linear_rounded
+
+Ask
+
+Copy
+render.gradient_rect_linear_rounded(x, y, w, h, r1, g1, b1, a1, r2, g2, b2, a2, rounding [, corner_flags])
+A diagonal gradient from the top-left colour to the bottom-right, rounded.
+
+Parameter
+Type
+corner_flags (optional)
+
+integer
+
+as gradient_rect_4_rounded
+
+render.glow_circle
+
+Ask
+
+Copy
+render.glow_circle(x, y, radius, r, g, b, centre_alpha, edge_alpha [, segments])
+A disc fading from its middle out.
+
+Parameter
+Type
+segments (optional)
+
+integer
+
+default 32 (3..128)
+
+render.arc
+
+Ask
+
+Copy
+render.arc(x, y, radius, from_deg, to_deg, r, g, b, a [, segments [, thickness]])
+Part of a circle's edge, degrees: 0 to the right, clockwise on the screen.
+
+Parameter
+Type
+segments (optional)
+
+integer
+
+default 32
+
+thickness (optional)
+
+number
+
+default 1
+
+render.corner_box
+
+Ask
+
+Copy
+render.corner_box(x, y, w, h, r, g, b, a, or_, og, ob, oa [, thickness [, length [, rounding [, outline]]]])
+The box's corners as brackets.
+
+Parameter
+Type
+thickness (optional)
+
+number
+
+default 1
+
+length (optional)
+
+number
+
+share of each side, 0..0.5, default 0.25
+
+rounding (optional)
+
+number
+
+taken, not used
+
+outline (optional)
+
+boolean
+
+a darker line under the brackets
+
+render.gradient_text
+
+Ask
+
+Copy
+render.gradient_text(x, y, text, r1, g1, b1, r2, g2, b2, a [, alpha [, font [, size]]])
+Each character its share of the way from the first colour to the second.
+
+Parameter
+Type
+alpha (optional)
+
+number
+
+0..1, scales a
+
+font (optional)
+
+string
+
+size (optional)
+
+number
+
+render.weapon_icon
+
+Ask
+
+Copy
+render.weapon_icon(x, y, item_definition_index, r, g, b, a [, size])
+The game's icon of a weapon by item definition index, size pixels high, outlined.
+
+Parameter
+Type
+size (optional)
+
+number
+
+default 16
+
+render.grenade_icon
+
+Ask
+
+Copy
+render.grenade_icon(x, y, grenade_type, r, g, b, a [, size])
+The game's icon of a grenade: 0 HE, 1 flash, 2 smoke, 3 molotov, 4 decoy.
+
+Parameter
+Type
+size (optional)
+
+number
+
+default 16
+
+render.get_avatar
+
+Ask
+
+Copy
+render.get_avatar(who) -> integer
+A Steam avatar as a picture for render.image; -1 for a bot or nobody. It shows once Steam has it.
+
+Parameter
+Type
+who
+
+Player|string|number
+
+a player or a SteamID64 (the string is exact)
+
+render.get_local_avatar
+
+Ask
+
+Copy
+render.get_local_avatar() -> integer
+render.triangle
+
+Ask
+
+Copy
+render.triangle(x1, y1, x2, y2, x3, y3, r, g, b, a [, thickness])
+Parameter
+Type
+thickness (optional)
+
+number
+
+default 1
+
+render.filled_triangle
+
+Ask
+
+Copy
+render.filled_triangle(x1, y1, x2, y2, x3, y3, r, g, b, a)
+render.polygon
+
+Ask
+
+Copy
+render.polygon(points, r, g, b, a [, thickness])
+A closed outline through points ({ {x, y}, ... }, at least 2).
+
+Parameter
+Type
+points
+
+number[][]
+
+thickness (optional)
+
+number
+
+default 1
+
+render.filled_polygon
+
+Ask
+
+Copy
+render.filled_polygon(points, r, g, b, a)
+A filled convex polygon ({ {x, y}, ... }, at least 3).
+
+Parameter
+Type
+points
+
+number[][]
+
+render.text
+
+Ask
+
+Copy
+render.text(x, y, text, r, g, b, a [, centered [, font [, size]]])
+Text in the overlay's label face, or in a face render.load_font loaded. size picks the label face at that pixel size; the legacy's font names ("esp", "menu"...) are accepted and draw in the label face.
+
+Parameter
+Type
+text
+
+string
+
+centered (optional)
+
+boolean
+
+default false: (x, y) is the top left; true: the centre
+
+font (optional)
+
+string
+
+an id render.load_font answered; anything else: the label face
+
+size (optional)
+
+number
+
+default: the face's own size
+
+render.get_text_size
+
+Ask
+
+Copy
+render.get_text_size(text [, font [, size]]) -> number w
+Parameter
+Type
+text
+
+string
+
+font (optional)
+
+string
+
+an id render.load_font answered; anything else: the label face
+
+size (optional)
+
+number
+
+returns w: , number h
+
+render.load_font
+
+Ask
+
+Copy
+render.load_font(path, size [, id]) -> string id
+Load a font file for render.text and render.get_text_size. It is built into the overlay's atlas beside the frames: text in it shows in the label face for the first frame or few. Load it once, in the main chunk, not per frame.
+
+Parameter
+Type
+path
+
+string
+
+a .ttf / .otf, absolute or under the scripts folder
+
+size
+
+number
+
+pixels
+
+id (optional)
+
+string
+
+the name to use it by; default path .. "@" .. size
+
+render.load_image
+
+Ask
+
+Copy
+render.load_image(path) -> integer id, integer w, integer h
+Load a picture (PNG, JPEG, BMP, GIF's first frame) for render.image. The same file answers the same id. Load it once, in the main chunk or the first time it is drawn, not every frame.
+
+Parameter
+Type
+path
+
+string
+
+absolute or under the scripts folder
+
+returns id: -1 when the file is missing or no codec reads it
+
+render.free_image
+
+Ask
+
+Copy
+render.free_image(id)
+Let a picture go: its texture is released, and the next render.load_image of the same file reads the file anew (a picture rewritten in place, as a cover art, needs this). The id is not given out again.
+
+Parameter
+Type
+id
+
+integer
+
+render.load_images_from_dir
+
+Ask
+
+Copy
+render.load_images_from_dir(path) -> table<string, integer
+Every picture in a folder, by its file name without the extension.
+
+Parameter
+Type
+path
+
+string
+
+absolute or under the scripts folder
+
+returns integer: >
+
+render.image
+
+Ask
+
+Copy
+render.image(id, x, y, w, h [, r [, g [, b [, a]]]])
+Draw a picture render.load_image loaded, tinted (default white: as it is).
+
+Parameter
+Type
+id
+
+integer
+
+r (optional)
+
+integer
+
+default 255
+
+g (optional)
+
+integer
+
+default 255
+
+b (optional)
+
+integer
+
+default 255
+
+a (optional)
+
+integer
+
+default 255
+
+render.image_rounded
+
+Ask
+
+Copy
+render.image_rounded(id, x, y, w, h, rounding [, r [, g [, b [, a]]]])
+render.image with rounded corners.
+
+Parameter
+Type
+id
+
+integer
+
+rounding
+
+number
+
+r (optional)
+
+integer
+
+default 255
+
+g (optional)
+
+integer
+
+default 255
+
+b (optional)
+
+integer
+
+default 255
+
+a (optional)
+
+integer
+
+default 255
+
+render.load_svg_icon
+
+Ask
+
+Copy
+render.load_svg_icon(path) -> integer id
+One of the game's own images by its path ("panorama/images/icons/ct_logo.vsvg"; an s2r:// URL is taken too), for render.image. 0 until the game's archive is indexed, a moment after the game starts: ask again until it is not.
+
+Parameter
+Type
+path
+
+string
+
+returns id: 0: not yet, or no such image
+
+render.image_ptr
+
+Ask
+
+Copy
+render.image_ptr(id, x, y, w, h, r, g, b, a)
+render.image by the legacy's name (it drew what load_svg_icon answered).
+
+Parameter
+Type
+id
+
+integer
+
+render.image_ptr_rounded
+
+Ask
+
+Copy
+render.image_ptr_rounded(id, x, y, w, h, rounding, r, g, b, a)
+render.image_rounded by the legacy's name.
+
+Parameter
+Type
+id
+
+integer
+
+rounding
+
+number
+
+render.push_clip_rect
+
+Ask
+
+Copy
+render.push_clip_rect(x, y, w, h)
+Clip what follows to the rectangle, until render.pop_clip_rect.
+
+render.pop_clip_rect
+
+Ask
+
+Copy
+render.pop_clip_rect()
+render.get_screen_size
+
+Ask
+
+Copy
+render.get_screen_size() -> integer w
+returns w: , integer h
+
+render.w2s
+
+Ask
+
+Copy
+render.w2s(x, y, z) -> number|nil x
+A world position on the screen; nil when it is behind the camera or off screen.
+
+returns x: , number|nil y
+
+render.world_to_screen
+
+Ask
+
+Copy
+render.world_to_screen(x, y, z) -> number|nil x
+Same as render.w2s.
+
+returns x: , number|nil y
+
+Examples
+Shapes and gradients
+
+Ask
+
+Copy
+client.set_callback("on_paint", function()
+    render.gradient_rect_linear_rounded(20, 400, 160, 36, 255, 120, 190, 255, 60, 120, 255, 255, 10)
+    render.glow_circle(220, 418, 24, 255, 120, 190, 200, 0)
+    render.arc(280, 418, 16, -90, 180, 255, 255, 255, 255, 32, 2)
+    render.corner_box(310, 400, 36, 36, 0, 255, 120, 255, 2, 0.3, 0, true)
+end)
+In the world
+
+Ask
+
+Copy
+client.set_callback("on_paint", function()
+    for _, p in ipairs(entitylist.get_enemies()) do
+        local o = p:get_origin()
+        render.circle_3d(o.x, o.y, o.z, 40, 0, 200, 255, 200, 48)     -- segments, then thickness
+        local sx, sy = render.w2s(o.x, o.y, o.z)
+        if sx then
+            local weapon = p:get_active_weapon()
+            if weapon then render.weapon_icon(sx - 20, sy + 4, weapon:get_definition_index(), 255, 255, 255, 220, 14) end
+        end
+    end
+end)
+Avatars and fonts
+
+Ask
+
+Copy
+local font = render.load_font("C:\\Windows\\Fonts\\arialbd.ttf", 18)
+client.set_callback("on_paint", function()
+    local avatar = render.get_local_avatar()
+    if avatar >= 0 then render.image_rounded(avatar, 20, 460, 32, 32, 16) end
+    render.text(60, 466, "custom font", 255, 255, 255, 255, false, font)
+end)
+vec2
+Field
+Type
+x
+
+number
+
+y
+
+number
+
+vec2:length
+
+Ask
+
+Copy
+vec2:length() -> number
+vec2:normalized
+
+Ask
+
+Copy
+vec2:normalized() -> vec2
+vec2
+
+Ask
+
+Copy
+vec2(x, y) -> vec2
+Also: vec2() -> vec2
+
+Parameter
+Type
+x
+
+number
+
+y
+
+number
+
+vec3
+Field
+Type
+x
+
+number
+
+y
+
+number
+
+z
+
+number
+
+vec3:length
+
+Ask
+
+Copy
+vec3:length() -> number
+vec3:length_sq
+
+Ask
+
+Copy
+vec3:length_sq() -> number
+vec3:length_2d
+
+Ask
+
+Copy
+vec3:length_2d() -> number
+vec3:length_2d_sq
+
+Ask
+
+Copy
+vec3:length_2d_sq() -> number
+vec3:normalized
+
+Ask
+
+Copy
+vec3:normalized() -> vec3
+A unit-length copy; a zero vector stays zero.
+
+vec3:normalize
+
+Ask
+
+Copy
+vec3:normalize()
+Normalize in place.
+
+vec3:dot
+
+Ask
+
+Copy
+vec3:dot(other) -> number
+Parameter
+Type
+other
+
+vec3
+
+vec3:cross
+
+Ask
+
+Copy
+vec3:cross(other) -> vec3
+Parameter
+Type
+other
+
+vec3
+
+vec3:dist_to
+
+Ask
+
+Copy
+vec3:dist_to(other) -> number
+Parameter
+Type
+other
+
+vec3
+
+vec3:dist_to_sq
+
+Ask
+
+Copy
+vec3:dist_to_sq(other) -> number
+Parameter
+Type
+other
+
+vec3
+
+vec3:dist_to_2d
+
+Ask
+
+Copy
+vec3:dist_to_2d(other) -> number
+Parameter
+Type
+other
+
+vec3
+
+vec3:lerp
+
+Ask
+
+Copy
+vec3:lerp(other, t) -> vec3
+Parameter
+Type
+other
+
+vec3
+
+t
+
+number
+
+0..1
+
+vec3:clone
+
+Ask
+
+Copy
+vec3:clone() -> vec3
+vec3:is_zero
+
+Ask
+
+Copy
+vec3:is_zero([tolerance]) -> boolean
+Parameter
+Type
+tolerance (optional)
+
+number
+
+default 0.01
+
+vec3:is_valid
+
+Ask
+
+Copy
+vec3:is_valid() -> boolean
+No component is NaN or infinite.
+
+vec3:to_angles
+
+Ask
+
+Copy
+vec3:to_angles() -> vec3
+This vector as a direction, as view angles (pitch, yaw, 0) in degrees.
+
+vec3:forward
+
+Ask
+
+Copy
+vec3:forward() -> vec3
+This vector as view angles (pitch, yaw in degrees), as the unit direction they look along.
+
+vec3
+
+Ask
+
+Copy
+vec3(x, y, z) -> vec3
+Also: vec3() -> vec3
+
+Parameter
+Type
+x
+
+number
+
+y
+
+number
+
+z
+
+number
+
+color
+Field
+Type
+r
+
+integer
+
+0..255
+
+g
+
+integer
+
+0..255
+
+b
+
+integer
+
+0..255
+
+a
+
+integer
+
+0..255
+
+color:unpack
+
+Ask
+
+Copy
+color:unpack() -> integer r
+returns r: , integer g, integer b, integer a
+
+color:to_hex
+
+Ask
+
+Copy
+color:to_hex() -> string
+"RRGGBBAA"
+
+color:lerp
+
+Ask
+
+Copy
+color:lerp(other, t) -> color
+Parameter
+Type
+other
+
+color
+
+t
+
+number
+
+0..1
+
+color:clone
+
+Ask
+
+Copy
+color:clone() -> color
+color:as_fraction
+
+Ask
+
+Copy
+color:as_fraction(r, g, b [, a]) -> color
+Set from 0..1 values; alpha only when given. Answers the colour itself.
+
+Parameter
+Type
+r
+
+number
+
+0..1
+
+g
+
+number
+
+0..1
+
+b
+
+number
+
+0..1
+
+a (optional)
+
+number
+
+0..1
+
+color:with_alpha
+
+Ask
+
+Copy
+color:with_alpha(a) -> color
+Parameter
+Type
+a
+
+integer
+
+0..255
+
+color:alpha_modulate
+
+Ask
+
+Copy
+color:alpha_modulate(factor) -> color
+Alpha times factor.
+
+Parameter
+Type
+factor
+
+number
+
+color:darken
+
+Ask
+
+Copy
+color:darken(t) -> color
+Parameter
+Type
+t
+
+number
+
+0..1, toward black
+
+color:lighten
+
+Ask
+
+Copy
+color:lighten(t) -> color
+Parameter
+Type
+t
+
+number
+
+0..1, toward white
+
+color
+
+Ask
+
+Copy
+color(r, g, b, a) -> color
+Also: color() -> color, color(hex) -> color, color(r, g, b) -> color
+
+color(r, g, b [, a]) with 0..255 channels, or color("#RRGGBB[AA]"). Out-of-range channels are clamped.
+
+Parameter
+Type
+r
+
+integer
+
+g
+
+integer
+
+b
+
+integer
+
+a
+
+integer
+
+frame_stage
+Search
+Name
+Value
+frame_stage.UNDEFINED
+
+-1
+
+frame_stage.START
+
+0
+
+frame_stage.NET_UPDATE_START
+
+1
+
+frame_stage.NET_UPDATE_POSTDATAUPDATE_START
+
+2
+
+frame_stage.NET_UPDATE_POSTDATAUPDATE_END
+
+3
+
+frame_stage.NET_UPDATE_END
+
+4
+
+frame_stage.RENDER_START
+
+5
+
+frame_stage.RENDER_END
+
+6
+
+frame_stage.SNET_FULL_UPDATE_START
+
+7
+
+frame_stage.SNET_FULL_UPDATE_END
+
+8
+
+frame_stage.RESTORE_SERVER_STATE
+
+10
+
+hitbox
+Search
+Name
+Value
+hitbox.head
+
+0
+
+hitbox.neck
+
+1
+
+hitbox.pelvis
+
+2
+
+hitbox.stomach
+
+3
+
+hitbox.lower_chest
+
+4
+
+hitbox.chest
+
+5
+
+hitbox.upper_chest
+
+6
+
+hitbox.right_thigh
+
+7
+
+hitbox.left_thigh
+
+8
+
+hitbox.right_calf
+
+9
+
+hitbox.left_calf
+
+10
+
+hitbox.right_foot
+
+11
+
+hitbox.left_foot
+
+12
+
+hitbox.right_hand
+
+13
+
+hitbox.left_hand
+
+14
+
+hitbox.right_upper_arm
+
+15
+
+hitbox.right_forearm
+
+16
+
+hitbox.left_upper_arm
+
+17
+
+hitbox.left_forearm
+
+18
+
+team
+Name
+Value
+team.none
+
+0
+
+team.spectator
+
+1
+
+team.terrorist
+
+2
+
+team.counter_terrorist
+
+3
+
+Examples
+Vectors
+
+Ask
+
+Copy
+local me = vec3(0, 0, 64)
+local enemy = vec3(100, 50, 64)
+local dir = (enemy - me):normalized()
+local mid = me:lerp(enemy, 0.5)
+print(("%.1f units, middle %.0f %.0f, dir %.2f"):format(me:dist_to(enemy), mid.x, mid.y, dir.x))
+Colours
+
+Ask
+
+Copy
+local base = color(50, 200, 255)          -- alpha 255
+local hex = color("#FF8800CC")
+local faded = base:with_alpha(80)
+client.set_callback("on_paint", function()
+    local r, g, b, a = faded:unpack()
+    render.filled_rect(10, 300, 40, 40, r, g, b, a, 4)
+    render.filled_rect(54, 300, 40, 40, hex.r, hex.g, hex.b, hex.a, 4)
+end)
+GameEvent
+the argument of an event callback. Valid only during the call (:valid()); afterwards every getter answers its zero. Keep the values, not the event.
+
+GameEvent:valid
+
+Ask
+
+Copy
+GameEvent:valid() -> boolean
+GameEvent:get_name
+
+Ask
+
+Copy
+GameEvent:get_name() -> string
+GameEvent:get_int
+
+Ask
+
+Copy
+GameEvent:get_int(key) -> integer
+Parameter
+Type
+key
+
+string
+
+GameEvent:get_float
+
+Ask
+
+Copy
+GameEvent:get_float(key) -> number
+Parameter
+Type
+key
+
+string
+
+GameEvent:get_bool
+
+Ask
+
+Copy
+GameEvent:get_bool(key) -> boolean
+Parameter
+Type
+key
+
+string
+
+GameEvent:get_string
+
+Ask
+
+Copy
+GameEvent:get_string(key) -> string
+Parameter
+Type
+key
+
+string
+
+GameEvent:get_pawn
+
+Ask
+
+Copy
+GameEvent:get_pawn(key) -> Player|nil
+The pawn of the player a player field names ("userid", "attacker", "assister"); nil when none.
+
+Parameter
+Type
+key
+
+string
+
+GameEvent:get_player_controller
+
+Ask
+
+Copy
+GameEvent:get_player_controller(key) -> PlayerController|nil
+The controller of the player a player field names; nil when none.
+
+Parameter
+Type
+key
+
+string
+
+GameEvent:get_player
+Deprecated: The legacy's: the pawn's raw address. Use GameEvent:get_pawn(key), and compare Players with ==.
+
+
+Ask
+
+Copy
+GameEvent:get_player(key) -> integer
+Parameter
+Type
+key
+
+string
+
+GameEvent:get_controller
+Deprecated: The legacy's: the controller's raw address. Use GameEvent:get_player_controller(key).
+
+
+Ask
+
+Copy
+GameEvent:get_controller(key) -> integer
+Parameter
+Type
+key
+
+string
+
+Examples
+Damage you dealt
+
+Ask
+
+Copy
+client.add_event_callback("player_hurt", function(e)
+    local me = entitylist.get_local_player()
+    if not me or e:get_pawn("attacker") ~= me then return end
+    local victim = e:get_pawn("userid")
+    print(("%s -%d"):format(victim and victim:get_name() or "?", e:get_int("dmg_health")))
+end)
+Enemy purchases
+
+Ask
+
+Copy
+client.add_event_callback("item_purchase", function(e)
+    local buyer = e:get_pawn("userid")
+    if buyer and buyer:is_enemy() then
+        print(buyer:get_name() .. " bought " .. e:get_string("weapon"))
+    end
+end)
+enigma
+Field
+Type
+enigma.api_version
+
+integer
+
+2: this API. 1 was the legacy's.
+
+enigma.has
+
+Ask
+
+Copy
+enigma.has(path) -> boolean
+Whether a name exists in this version: enigma.has("memory.read"), enigma.has("Player.get_prop").
+
+Parameter
+Type
+path
+
+string
+
+Subscription
+Subscription:remove
+
+Ask
+
+Copy
+Subscription:remove() -> boolean
+Take the registration back. True when it was there.
+
+Subscription:is_active
+
+Ask
+
+Copy
+Subscription:is_active() -> boolean
+client
+client.set_callback
+
+Ask
+
+Copy
+client.set_callback(name, fn) -> Subscription|nil
+Register fn for a callback. Several may be registered for one name; all run, in order. A callback that raises an error is reported (file, line, stack) and removed; the script keeps running. Names this version has not ("on_chams", "on_override_view") log a warning and answer nil.
+
+Parameter
+Type
+name
+
+callback_name
+
+fn
+
+function
+
+client.remove_callback
+
+Ask
+
+Copy
+client.remove_callback(name, fn) -> integer removed
+Remove every registration of exactly fn for name.
+
+Parameter
+Type
+name
+
+callback_name
+
+fn
+
+function
+
+client.add_event_callback
+
+Ask
+
+Copy
+client.add_event_callback(event_name, fn) -> Subscription
+Call fn(event) for each game event named event_name ("player_death", "player_hurt", "round_start", ...).
+
+Parameter
+Type
+event_name
+
+string
+
+fn
+
+fun(event:
+
+GameEvent)
+
+client.set_event_callback
+
+Ask
+
+Copy
+client.set_event_callback(event_name, fn) -> Subscription
+Same as client.add_event_callback.
+
+Parameter
+Type
+event_name
+
+string
+
+fn
+
+fun(event:
+
+GameEvent)
+
+client.log
+
+Ask
+
+Copy
+client.log(...)
+Print to the Lua console (the menu's Lua tab and .enigma/diagnostics.log). Arguments through tostring, tab-joined.
+
+client.error
+
+Ask
+
+Copy
+client.error(...)
+Print to the Lua console as an error line. Does not stop the script.
+
+print
+print
+
+Ask
+
+Copy
+print(...)
+Same as client.log.
+
+callback_name
+Search
+Value
+"on_paint"
+
+every frame: draw here with render.*
+
+"on_present"
+
+every frame, before on_paint; utils timers are ticked just before it
+
+"on_createmove_start"
+
+each new user command, before the module's own command features
+
+"on_createmove_end"
+
+each new user command, after them
+
+"on_frame_stage"
+
+every frame stage; fn(stage: integer), compare with frame_stage.*
+
+"on_map_load"
+
+a map was entered; fn(map_name: string)
+
+"on_map_shutdown"
+
+the map was left
+
+"on_unload"
+
+this script is being unloaded or reloaded: free what it holds
+
+"on_imgui"
+
+every frame, render thread, inside ImGui's frame: imgui.* works here only
+
+"on_footstep"
+
+a footstep heard; fn(event: FootstepEvent). The local player's own steps; another player's are not heard yet
+
+"paint" | "present" | "createmove_start" | "createmove_end" | "frame_stage" | "map_load" | "map_shutdown" | "unload" | "imgui" | "footstep"
+
+FootstepEvent
+Search
+Field
+Type
+player
+
+Player|PlayerController|Entity|nil
+
+who stepped
+
+index
+
+integer
+
+its entity index
+
+position
+
+vec3
+
+where its feet are
+
+x
+
+number
+
+y
+
+number
+
+z
+
+number
+
+kind
+
+"step"|"land"|"other"
+
+a step, a landing, or another sound of the footstep file (wading, gear)
+
+sound
+
+string
+
+the sound event ("CT_Concrete.StepLeft")
+
+time
+
+number
+
+seconds, utils.get_time's clock
+
+Examples
+A script and its header
+
+Ask
+
+Copy
+-- @author you
+-- @version 1.0
+-- The Lua tab shows the author and version; the script's name is its file name.
+
+local sub = client.set_callback("on_paint", function()
+    render.text(20, 20, "tick " .. globals.tick_count(), 255, 255, 255, 255)
+end)
+
+-- Take one callback back without unloading the script:
+-- sub:remove()
+Free what the script holds
+
+Ask
+
+Copy
+client.set_callback("on_unload", function()
+    sound.stop()
+end)
+You don't download anything: Enigma writes these files itself into your scripts folder, C:\en1gma-tech\settings\scripts\, every time it starts in the game (with the latest API of the version you run). Start the game with Enigma once and they are there.
+
+Want to write scripts before that, or on another PC? Take the same files here and put them into the scripts folder the same way (enigma.lua into .enigma\types\, luarc.json renamed to .luarc.json):
+
+enigma.lua -- the API for your editor
+
+AGENTS.md -- notes for an AI agent
+
+luarc.json -- the Lua Language Server's settings
+
+What is in the scripts folder:
+
+File
+What it is
+.enigma/types/enigma.lua
+
+The API as LuaLS annotations: every function, its parameters and answers. VS Code, Cursor, Neovim (any Lua Language Server client) complete and check from it.
+
+.luarc.json
+
+Points the language server at the annotations (written when missing).
+
+AGENTS.md
+
+Notes for an AI agent: the rules a script lives by, and how to check its work.
+
+.enigma/api.json
+
+What the running module really binds, dumped at each start.
+
+.enigma/diagnostics.log
+
+Every line of the Lua console, newest last: prints, loads, errors with file:line and stack.
+
+.enigma/state.json
+
+Each script's state (running / failed / stopped), its last error, and its cost a frame.
+
+Working with an AI agent
+Open the scripts folder in an editor with an agent (Cursor, VS Code with Copilot or Claude, ...).
+
+Ask for the script; the agent reads AGENTS.md and the annotations, so it uses only names that exist.
+
+Turn the script on in the Lua tab once. After that every save reloads it.
+
+The agent reads diagnostics.log and state.json to see what the script printed and where it failed.
+
+Tips
+Say which callback ("in on_paint", "in on_createmove_end") and which controls you want.
+
+Name the tables when you know them ("use cache.get_entity", "use trace.line").
+
+enigma.has("name") answers whether a name exists in this version.
+Every function on one page; [ ] is an optional argument. What each one does is on its page.
+
+client
+
+Ask
+
+Copy
+enigma.has(path) -> boolean
+Subscription:remove() -> boolean
+Subscription:is_active() -> boolean
+client.set_callback(name, fn) -> Subscription|nil
+client.remove_callback(name, fn) -> integer removed
+client.add_event_callback(event_name, fn) -> Subscription
+client.set_event_callback(event_name, fn) -> Subscription
+client.log(...)
+client.error(...)
+print(...)
+GameEvent
+
+Ask
+
+Copy
+GameEvent:valid() -> boolean
+GameEvent:get_name() -> string
+GameEvent:get_int(key) -> integer
+GameEvent:get_float(key) -> number
+GameEvent:get_bool(key) -> boolean
+GameEvent:get_string(key) -> string
+GameEvent:get_pawn(key) -> Player|nil
+GameEvent:get_player_controller(key) -> PlayerController|nil
+GameEvent:get_player(key) -> integer
+GameEvent:get_controller(key) -> integer
+Types
+
+Ask
+
+Copy
+vec2:length() -> number
+vec2:normalized() -> vec2
+vec2(x, y) -> vec2
+vec3:length() -> number
+vec3:length_sq() -> number
+vec3:length_2d() -> number
+vec3:length_2d_sq() -> number
+vec3:normalized() -> vec3
+vec3:normalize()
+vec3:dot(other) -> number
+vec3:cross(other) -> vec3
+vec3:dist_to(other) -> number
+vec3:dist_to_sq(other) -> number
+vec3:dist_to_2d(other) -> number
+vec3:lerp(other, t) -> vec3
+vec3:clone() -> vec3
+vec3:is_zero([tolerance]) -> boolean
+vec3:is_valid() -> boolean
+vec3:to_angles() -> vec3
+vec3:forward() -> vec3
+vec3(x, y, z) -> vec3
+color:unpack() -> integer r
+color:to_hex() -> string
+color:lerp(other, t) -> color
+color:clone() -> color
+color:as_fraction(r, g, b [, a]) -> color
+color:with_alpha(a) -> color
+color:alpha_modulate(factor) -> color
+color:darken(t) -> color
+color:lighten(t) -> color
+color(r, g, b, a) -> color
+-- constants: frame_stage.*, hitbox.*, team.*
+render
+
+Ask
+
+Copy
+render.line(x1, y1, x2, y2, r, g, b, a [, thickness])
+render.rect(x, y, w, h, r, g, b, a [, rounding [, thickness]])
+render.filled_rect(x, y, w, h, r, g, b, a [, rounding])
+render.gradient_rect(x, y, w, h, r1, g1, b1, a1, r2, g2, b2, a2 [, horizontal])
+render.circle(x, y, radius, r, g, b, a [, segments])
+render.filled_circle(x, y, radius, r, g, b, a [, segments])
+render.line_3d(x1, y1, z1, x2, y2, z2, r, g, b, a [, thickness])
+render.circle_3d(x, y, z, radius, r, g, b, a [, segments [, thickness]])
+render.filled_circle_3d(x, y, z, radius, r, g, b, a [, segments])
+render.circle_filled_3d(x, y, z, radius, r, g, b, a [, segments])
+render.circle_fade_3d(x, y, z, radius, ri, gi, bi, ai, ro, go, bo, ao [, segments])
+render.gradient_rect_4(x, y, w, h, r1, g1, b1, a1, r2, g2, b2, a2, r3, g3, b3, a3, r4, g4, b4, a4)
+render.gradient_rect_4_rounded(x, y, w, h, r1, g1, b1, a1, r2, g2, b2, a2, r3, g3, b3, a3, r4, g4, b4, a4, rounding [, bg_r [, bg_g [, bg_b [, bg_a [, corner_flags]]]]])
+render.gradient_rect_linear_rounded(x, y, w, h, r1, g1, b1, a1, r2, g2, b2, a2, rounding [, corner_flags])
+render.glow_circle(x, y, radius, r, g, b, centre_alpha, edge_alpha [, segments])
+render.arc(x, y, radius, from_deg, to_deg, r, g, b, a [, segments [, thickness]])
+render.corner_box(x, y, w, h, r, g, b, a, or_, og, ob, oa [, thickness [, length [, rounding [, outline]]]])
+render.gradient_text(x, y, text, r1, g1, b1, r2, g2, b2, a [, alpha [, font [, size]]])
+render.weapon_icon(x, y, item_definition_index, r, g, b, a [, size])
+render.grenade_icon(x, y, grenade_type, r, g, b, a [, size])
+render.get_avatar(who) -> integer
+render.get_local_avatar() -> integer
+render.triangle(x1, y1, x2, y2, x3, y3, r, g, b, a [, thickness])
+render.filled_triangle(x1, y1, x2, y2, x3, y3, r, g, b, a)
+render.polygon(points, r, g, b, a [, thickness])
+render.filled_polygon(points, r, g, b, a)
+render.text(x, y, text, r, g, b, a [, centered [, font [, size]]])
+render.get_text_size(text [, font [, size]]) -> number w
+render.load_font(path, size [, id]) -> string id
+render.load_image(path) -> integer id, integer w, integer h
+render.free_image(id)
+render.load_images_from_dir(path) -> table<string, integer
+render.image(id, x, y, w, h [, r [, g [, b [, a]]]])
+render.image_rounded(id, x, y, w, h, rounding [, r [, g [, b [, a]]]])
+render.load_svg_icon(path) -> integer id
+render.image_ptr(id, x, y, w, h, r, g, b, a)
+render.image_ptr_rounded(id, x, y, w, h, rounding, r, g, b, a)
+render.push_clip_rect(x, y, w, h)
+render.pop_clip_rect()
+render.get_screen_size() -> integer w
+render.w2s(x, y, z) -> number|nil x
+render.world_to_screen(x, y, z) -> number|nil x
+imgui
+
+Ask
+
+Copy
+imgui.begin(title [, flags]) -> boolean
+imgui.begin_closeable(title, open [, flags]) -> boolean visible
+imgui.end_window()
+imgui.set_next_window_pos(x, y [, cond [, pivot_x [, pivot_y]]])
+imgui.set_next_window_size(w, h [, cond])
+imgui.set_next_window_size_constraints(min_w, min_h, max_w, max_h)
+imgui.set_next_window_bg_alpha(alpha)
+imgui.set_next_window_collapsed(collapsed [, cond])
+imgui.set_next_window_content_size(w, h)
+imgui.set_next_window_focus()
+imgui.set_next_window_scroll(x, y)
+imgui.set_window_pos(x, y [, cond])
+imgui.set_window_size(w, h [, cond])
+imgui.set_window_collapsed(collapsed [, cond])
+imgui.set_window_focus()
+imgui.set_window_font_scale(scale)
+imgui.push_font_scale(scale)
+imgui.get_window_pos() -> number x
+imgui.get_window_size() -> number w
+imgui.get_window_width() -> number
+imgui.get_window_height() -> number
+imgui.get_content_region_avail() -> number w
+imgui.get_content_region_max() -> number x
+imgui.get_window_content_region_min() -> number x
+imgui.get_window_content_region_max() -> number x
+imgui.is_window_appearing() -> boolean
+imgui.is_window_collapsed() -> boolean
+imgui.is_window_hovered([flags]) -> boolean
+imgui.is_window_focused([flags]) -> boolean
+imgui.begin_child(id [, w [, h [, border [, flags]]]]) -> boolean
+imgui.end_child()
+imgui.same_line([offset [, spacing]])
+imgui.separator()
+imgui.separator_text(text)
+imgui.spacing()
+imgui.new_line()
+imgui.dummy(w, h)
+imgui.indent([width])
+imgui.unindent([width])
+imgui.begin_group()
+imgui.end_group()
+imgui.align_text_to_frame_padding()
+imgui.set_cursor_pos(x, y)
+imgui.set_cursor_pos_x(x)
+imgui.set_cursor_pos_y(y)
+imgui.set_cursor_screen_pos(x, y)
+imgui.get_cursor_pos() -> number x
+imgui.get_cursor_pos_x() -> number
+imgui.get_cursor_pos_y() -> number
+imgui.get_cursor_screen_pos() -> number x
+imgui.get_cursor_start_pos() -> number x
+imgui.push_item_width(width)
+imgui.pop_item_width()
+imgui.set_next_item_width(width)
+imgui.calc_item_width() -> number
+imgui.push_text_wrap_pos([x])
+imgui.pop_text_wrap_pos()
+imgui.set_next_item_allow_overlap()
+imgui.set_item_allow_overlap()
+imgui.push_style_color(index, r, g, b, a)
+imgui.pop_style_color([count])
+imgui.push_style_var_float(index, value)
+imgui.push_style_var(index, x [, y])
+imgui.pop_style_var([count])
+imgui.get_style_color(index) -> number r
+imgui.get_style_color_name(index) -> string
+imgui.get_color_u32(index [, alpha]) -> integer
+imgui.push_id(id)
+imgui.pop_id()
+imgui.get_id(id) -> integer
+imgui.begin_disabled([disabled])
+imgui.end_disabled()
+imgui.push_button_repeat(repeat)
+imgui.pop_button_repeat()
+imgui.text(text)
+imgui.text_disabled(text)
+imgui.text_wrapped(text)
+imgui.text_colored(r, g, b, a, text)
+imgui.label_text(label, text)
+imgui.bullet()
+imgui.bullet_text(text)
+imgui.value(prefix, value)
+imgui.button(label [, w [, h]]) -> boolean
+imgui.small_button(label) -> boolean
+imgui.invisible_button(id, w, h [, flags]) -> boolean
+imgui.arrow_button(id, direction) -> boolean
+imgui.checkbox(label, value) -> boolean value
+imgui.radio_button(label, active) -> boolean
+imgui.slider_float(label, value, min, max [, format]) -> number value
+imgui.slider_int(label, value, min, max [, format]) -> integer value
+imgui.drag_float(label, value [, speed [, min [, max [, format]]]]) -> number value
+imgui.drag_int(label, value [, speed [, min [, max]]]) -> integer value
+imgui.input_float(label, value [, step [, step_fast [, format]]]) -> number value
+imgui.input_int(label, value [, step [, step_fast]]) -> integer value
+imgui.input_text(label, text [, cap [, flags]]) -> string text
+imgui.input_text_with_hint(label, hint, text [, cap [, flags]]) -> string text
+imgui.input_text_multiline(label, text [, w [, h [, cap [, flags]]]]) -> string text
+imgui.combo(label, current, items [, shown]) -> integer value
+imgui.begin_combo(label, preview [, flags]) -> boolean
+imgui.end_combo()
+imgui.selectable(label [, selected [, w [, h [, flags]]]]) -> boolean
+imgui.begin_list_box(label [, w [, h]]) -> boolean
+imgui.end_list_box()
+imgui.color_edit4(label, r, g, b, a [, flags]) -> number r
+imgui.color_button(id, r, g, b, a [, w [, h]]) -> boolean
+imgui.progress_bar(fraction [, w [, h [, overlay]]])
+imgui.plot_lines(label, values [, overlay [, min [, max [, w [, h]]]]])
+imgui.plot_histogram(label, values [, overlay [, min [, max [, w [, h]]]]])
+imgui.tree_node(label) -> boolean
+imgui.tree_node_ex(label [, flags]) -> boolean
+imgui.tree_push(id)
+imgui.tree_pop()
+imgui.get_tree_node_to_label_spacing() -> number
+imgui.set_next_item_open(open [, cond])
+imgui.collapsing_header(label [, flags]) -> boolean
+imgui.begin_tab_bar(id [, flags]) -> boolean
+imgui.end_tab_bar()
+imgui.begin_tab_item(label [, closeable [, flags]]) -> boolean visible
+imgui.end_tab_item()
+imgui.tab_item_button(label [, flags]) -> boolean
+imgui.set_tab_item_closed(label)
+imgui.begin_table(id, columns [, flags [, w [, h]]]) -> boolean
+imgui.end_table()
+imgui.table_setup_column(label [, flags [, width]])
+imgui.table_setup_scroll_freeze(columns, rows)
+imgui.table_headers_row()
+imgui.table_header(label)
+imgui.table_next_row([flags [, height]])
+imgui.table_next_column() -> boolean
+imgui.table_set_column_index(column) -> boolean
+imgui.table_get_column_count() -> integer
+imgui.table_get_column_index() -> integer
+imgui.table_get_row_index() -> integer
+imgui.table_set_bg_color(target, r, g, b, a [, column])
+imgui.columns([count [, id [, border]]])
+imgui.next_column()
+imgui.end_columns()
+imgui.get_column_index() -> integer
+imgui.get_columns_count() -> integer
+imgui.get_column_width([column]) -> number
+imgui.set_column_width(column, width)
+imgui.get_column_offset([column]) -> number
+imgui.set_column_offset(column, offset)
+imgui.open_popup(id)
+imgui.begin_popup(id [, flags]) -> boolean
+imgui.begin_popup_modal(title [, open [, flags]]) -> boolean visible
+imgui.begin_popup_context_item([id]) -> boolean
+imgui.begin_popup_context_window([id]) -> boolean
+imgui.end_popup()
+imgui.close_current_popup()
+imgui.is_popup_open(id) -> boolean
+imgui.set_tooltip(text)
+imgui.set_item_tooltip(text)
+imgui.begin_tooltip() -> boolean
+imgui.begin_item_tooltip() -> boolean
+imgui.end_tooltip()
+imgui.begin_menu_bar() -> boolean
+imgui.end_menu_bar()
+imgui.begin_menu(label [, enabled]) -> boolean
+imgui.end_menu()
+imgui.menu_item(label [, shortcut [, selected [, enabled]]]) -> boolean activated
+imgui.is_item_hovered([flags]) -> boolean
+imgui.is_item_clicked([button]) -> boolean
+imgui.is_item_active() -> boolean
+imgui.is_item_activated() -> boolean
+imgui.is_item_deactivated() -> boolean
+imgui.is_item_deactivated_after_edit() -> boolean
+imgui.is_item_edited() -> boolean
+imgui.is_item_focused() -> boolean
+imgui.is_item_visible() -> boolean
+imgui.is_item_toggled_open() -> boolean
+imgui.is_any_item_active() -> boolean
+imgui.is_any_item_hovered() -> boolean
+imgui.is_any_item_focused() -> boolean
+imgui.get_item_id() -> integer
+imgui.get_item_rect_min() -> number x
+imgui.get_item_rect_max() -> number x
+imgui.get_item_rect_size() -> number w
+imgui.set_item_default_focus()
+imgui.set_keyboard_focus_here([offset])
+imgui.is_rect_visible(w, h) -> boolean
+imgui.is_mouse_hovering_rect(x1, y1, x2, y2 [, clip]) -> boolean
+imgui.get_mouse_pos() -> number x
+imgui.get_mouse_pos_on_opening_current_popup() -> number x
+imgui.is_mouse_down([button]) -> boolean
+imgui.is_mouse_clicked([button]) -> boolean
+imgui.is_mouse_released([button]) -> boolean
+imgui.is_mouse_double_clicked([button]) -> boolean
+imgui.is_mouse_dragging([button [, threshold]]) -> boolean
+imgui.get_mouse_clicked_count([button]) -> integer
+imgui.get_mouse_drag_delta([button]) -> number dx
+imgui.reset_mouse_drag_delta([button])
+imgui.is_any_mouse_down() -> boolean
+imgui.get_mouse_cursor() -> integer
+imgui.set_mouse_cursor(cursor) -> boolean
+imgui.is_key_down(key) -> boolean
+imgui.is_key_pressed(key [, repeat]) -> boolean
+imgui.is_key_released(key) -> boolean
+imgui.get_key_name(key) -> string
+imgui.set_next_frame_want_capture_keyboard(want)
+imgui.set_next_frame_want_capture_mouse(want)
+imgui.get_frame_height() -> number
+imgui.get_frame_height_with_spacing() -> number
+imgui.get_text_line_height() -> number
+imgui.get_text_line_height_with_spacing() -> number
+imgui.get_font_size() -> number
+imgui.calc_text_size(text [, wrap]) -> number w
+imgui.get_scroll_x() -> number
+imgui.get_scroll_y() -> number
+imgui.get_scroll_max_x() -> number
+imgui.get_scroll_max_y() -> number
+imgui.set_scroll_x(x)
+imgui.set_scroll_y(y)
+imgui.set_scroll_here_x([ratio])
+imgui.set_scroll_here_y([ratio])
+imgui.set_scroll_from_pos_x(x [, ratio])
+imgui.set_scroll_from_pos_y(y [, ratio])
+imgui.get_time() -> number
+imgui.get_frame_count() -> integer
+imgui.get_version() -> string
+imgui.get_display_size() -> number w
+imgui.get_clipboard_text() -> string
+imgui.set_clipboard_text(text)
+imgui.color_convert_float4_to_u32(r, g, b, a) -> integer
+imgui.push_clip_rect(x1, y1, x2, y2 [, intersect])
+imgui.pop_clip_rect()
+imgui.image(id, w, h [, u0 [, v0 [, u1 [, v1]]]])
+imgui.image_ptr(id, w, h [, u0 [, v0 [, u1 [, v1]]]])
+imgui.image_button(id, picture, w, h)
+imgui.image_button_ptr(id, picture, w, h)
+imgui.dl_add_line(x1, y1, x2, y2, r, g, b, a [, thickness])
+imgui.dl_add_rect(x1, y1, x2, y2, r, g, b, a [, rounding [, thickness]])
+imgui.dl_add_rect_filled(x1, y1, x2, y2, r, g, b, a [, rounding])
+imgui.dl_add_rect_filled_multicolor(x1, y1, x2, y2, tl, tr, br, bl) -> boolean
+imgui.dl_add_circle(x, y, radius, r, g, b, a [, segments [, thickness]])
+imgui.dl_add_circle_filled(x, y, radius, r, g, b, a [, segments])
+imgui.dl_add_triangle(x1, y1, x2, y2, x3, y3, r, g, b, a [, thickness])
+imgui.dl_add_triangle_filled(x1, y1, x2, y2, x3, y3, r, g, b, a)
+imgui.dl_add_text(x, y, r, g, b, a, text)
+imgui.dl_add_image(id, x1, y1, x2, y2 [, r [, g [, b [, a [, rounding]]]]])
+imgui.dl_push_clip_rect(x1, y1, x2, y2 [, intersect])
+imgui.dl_pop_clip_rect()
+imgui.dl_add_background_blur(x1, y1, x2, y2 [, rounding [, alpha]])
+ui / notify
+
+Ask
+
+Copy
+ui.create(name) -> UIGroup
+ui.find(key) -> UIItem|nil
+UIGroup:checkbox(label [, default]) -> UIItem
+UIGroup:switch(label [, default]) -> UIItem
+UIGroup:slider_int(label, min, max [, default]) -> UIItem
+UIGroup:slider(label, min, max [, default]) -> UIItem
+UIGroup:slider_float(label, min, max [, default]) -> UIItem
+UIGroup:combo(label, options [, default]) -> UIItem
+UIGroup:pills(label, options [, default]) -> UIItem
+UIGroup:multi_combo(label, options [, default]) -> UIItem
+UIGroup:color_picker(label [, default]) -> UIItem
+UIGroup:button(label, fn) -> UIItem
+UIGroup:input(label [, default]) -> UIItem
+UIGroup:text_input(label [, default]) -> UIItem
+UIGroup:key_bind(label) -> UIItem
+UIGroup:bind(key) -> UIItem
+UIGroup:separator()
+UIGroup:label(text)
+UIGroup:sub_group(name) -> UIGroup
+UIItem:get() -> any
+UIItem:set(value) -> boolean ok
+UIItem:override([value])
+UIItem:get_override() -> any|nil
+UIItem:set_callback(fn)
+UIItem:tooltip(text)
+UIItem:visibility(visible)
+UIItem:update(options)
+UIItem:group() -> UIGroup
+UIItem:get_key() -> string
+notify.push(title, text [, seconds [, accent [, icon]]])
+notify.clear()
+menu / settings
+
+Ask
+
+Copy
+menu.is_open() -> boolean
+menu.set_open(open)
+menu.get_position() -> number x
+menu.get_size() -> number w
+settings.get(key) -> any|nil value
+settings.set(key, value) -> boolean ok
+settings.reset(key) -> boolean ok
+settings.info(key) -> setting_info|nil info
+settings.find([prefix]) -> string[]
+settings.on_change(key, fn) -> Subscription|nil subscription
+settings.binds(key) -> Bind[]|nil binds
+settings.hotkeys() -> Bind[]
+engine / globals
+
+Ask
+
+Copy
+engine.is_in_game() -> boolean
+engine.is_connected() -> boolean
+engine.get_level_name() -> string
+engine.exec(command)
+engine.localize(token) -> string
+engine.get_view_angles() -> number pitch
+engine.set_view_angles(pitch, yaw [, roll]) -> boolean
+globals.curtime() -> number
+globals.realtime() -> number
+globals.frametime() -> number
+globals.frame_count() -> integer
+globals.tick_count() -> integer
+globals.tick_interval() -> number
+globals.tickrate() -> number
+globals.subtick_fraction() -> number
+globals.maxclients() -> integer
+globals.in_simulation() -> boolean
+globals.framerate() -> number
+globals.abstime() -> number
+common.get_date(format [, unix_time]) -> string
+common.get_map_data() -> MapData
+entitylist
+
+Ask
+
+Copy
+entitylist.get_local_player() -> Player|nil
+entitylist.get_local_controller() -> PlayerController|nil
+entitylist.get_players() -> Player[]
+entitylist.get_enemies() -> Player[]
+entitylist.get_teammates() -> Player[]
+entitylist.get_controllers() -> PlayerController[]
+entitylist.get_local_weapon() -> Weapon|nil
+entitylist.for_each_player(fn)
+entitylist.for_each_enemy(fn)
+entitylist.get_player_by_index(index) -> Player|nil
+entitylist.get_grenades() -> Entity[]
+entitylist.get_game_rules() -> Entity|nil
+entitylist.from_handle(handle) -> Entity|Player|PlayerController|Weapon|nil
+entitylist.get_entity(index) -> Entity|Player|PlayerController|Weapon|nil
+entitylist.get_entities([designer]) -> (Entity|Player|PlayerController|Weapon)[]
+entitylist.player_from_address(address) -> Player|nil
+Entity:get_index() -> integer
+Entity:get_handle() -> integer
+Entity:is_valid() -> boolean
+Entity:get_class_name() -> string
+Entity:get_origin() -> vec3
+Entity:get_entity_name() -> string|nil
+Entity:get_grenade_type() -> integer
+Entity:get_bounding_box() -> {[1]: number
+Entity:get_prop(path) -> any|nil value
+Entity:has_prop(path) -> boolean
+Entity:as_entity() -> Entity
+Entity:get_address() -> integer
+Player:get_name() -> string
+Player:get_steam_id() -> number
+Player:get_steam_id_string() -> string
+Player:get_health() -> integer
+Player:get_max_health() -> integer
+Player:get_armor() -> integer
+Player:get_team() -> team|integer
+Player:is_alive() -> boolean
+Player:is_dormant() -> boolean
+Player:is_enemy() -> boolean
+Player:is_local() -> boolean
+Player:has_helmet() -> boolean
+Player:has_defuser() -> boolean
+Player:is_scoped() -> boolean
+Player:is_flashed() -> boolean
+Player:is_defusing() -> boolean
+Player:is_on_ground() -> boolean
+Player:get_eye_position() -> vec3
+Player:get_view_angles() -> vec3
+Player:get_velocity() -> vec3
+Player:get_hitbox_position(id) -> vec3
+Player:get_skeleton() -> BoneLine[]
+Player:get_bone_position(name) -> vec3|nil
+Player:get_bone_names() -> string[]
+Player:get_active_weapon() -> Weapon|nil
+Player:get_controller() -> PlayerController|nil
+PlayerController:get_name() -> string
+PlayerController:is_alive() -> boolean
+PlayerController:get_pawn() -> Player|nil
+PlayerController:get_steam_id() -> number
+PlayerController:get_steam_id_string() -> string
+PlayerController:get_ping() -> integer
+Weapon:get_definition_index() -> integer
+Weapon:get_clip() -> integer
+Weapon:get_owner() -> Entity|Player|nil
+cmd
+
+Ask
+
+Copy
+cmd.is_valid() -> boolean
+cmd.get_command_number() -> integer
+cmd.is_real_tick() -> boolean
+cmd.get_prediction_reason() -> integer reason
+cmd.get_view_angles() -> number pitch
+cmd.get_angles() -> vec3
+cmd.set_view_angles(pitch, yaw [, roll [, silent]])
+cmd.set_subtick_angles(pitch, yaw [, roll])
+cmd.get_forwardmove() -> number forward
+cmd.get_sidemove() -> number left
+cmd.get_upmove() -> number up
+cmd.set_upmove(value)
+cmd.is_prediction_complete() -> boolean
+cmd.set_forwardmove(value)
+cmd.set_sidemove(value)
+cmd.rotate_movement(yaw)
+cmd.is_button_down(button) -> boolean
+cmd.set_button(button)
+cmd.remove_button(button)
+cmd.tap_button(button)
+cmd.add_subtick(button, when, pressed)
+cmd.get_mouse_delta() -> integer dx
+cache
+
+Ask
+
+Copy
+cache.get_entity(player) -> entity_snapshot|nil
+cache.get_bbox(player) -> number|nil x1
+cache.get_distance(player) -> number|nil
+cache.get_visual_health(player) -> number|nil
+cache.is_draw(player) -> boolean
+cache.get_bones(player) -> number[][]|nil
+entity_snapshot:box(r, g, b, a [, type [, filled [, outline [, thickness [, corner]]]]])
+entity_snapshot:bar(max, shown, value, r, g, b, a [, side [, show_number]])
+entity_snapshot:text(text, side, r, g, b, a [, font])
+entity_snapshot:bones() -> number[][]
+entity_snapshot:reset()
+trace
+
+Ask
+
+Copy
+trace.line(x1, y1, z1, x2, y2, z2 [, skip]) -> number fraction, number hit_address, number nx, number ny, number nz, Entity|Player|Weapon|nil hit
+trace.visible(x1, y1, z1, x2, y2, z2 [, skip [, target]]) -> boolean
+trace.ray(from, to [, skip]) -> TraceResult|nil
+trace.line_ex(x1, y1, z1, x2, y2, z2 [, mask [, skip [, group]]]) -> number fraction, number hit_address, number nx, number ny, number nz, Entity|Player|Weapon|nil hit, vec3 end_pos, number contents
+trace.get_point_contents(x, y, z) -> number
+cvar
+
+Ask
+
+Copy
+cvar.exists(name) -> boolean
+cvar.get_type(name) -> string
+cvar.get_float(name) -> number
+cvar.get_int(name) -> integer
+cvar.get_bool(name) -> boolean
+cvar.get_string(name) -> string
+cvar.set_int(name, value) -> boolean
+cvar.set_float(name, value) -> boolean
+cvar.set_bool(name, value) -> boolean
+cvar.set_string(name, value) -> boolean
+panorama
+
+Ask
+
+Copy
+panorama.run_script(panel_id, js) -> boolean ran
+panorama.find_panel(panel_id) -> true|nil
+panorama.run_script_in(context, js) -> boolean
+schema
+
+Ask
+
+Copy
+schema.has_class(class_name) -> boolean
+schema.get_class_size(class_name) -> integer|nil
+schema.get_base(class_name) -> string|nil
+schema.get_offset(class_name, field) -> integer|nil
+schema.get_field_type(class_name, field) -> string|nil
+schema.get_fields(class_name) -> schema_field[]|nil
+input
+
+Ask
+
+Copy
+input.is_key_down(vk) -> boolean
+input.is_button_down(vk) -> boolean
+input.is_button_pressed(vk) -> boolean
+input.is_button_released(vk) -> boolean
+input.is_mouse_down(button) -> boolean
+input.get_cursor_pos() -> number x
+input.get_mouse_pos() -> number x
+input.get_mouse_delta() -> number dx
+input.get_mouse_wheel() -> number
+file / sound
+
+Ask
+
+Copy
+file.read(name) -> string|nil
+file.write(name, text) -> boolean ok
+file.append(name, text) -> boolean ok
+file.exists(name) -> boolean
+sound.play(path [, loop]) -> boolean
+sound.stop()
+sound.set_volume(volume) -> boolean
+sound.get_volume() -> number
+utils
+
+Ask
+
+Copy
+utils.random_int(min, max) -> integer
+utils.random_float(min, max) -> number
+utils.clamp(value, min, max) -> number
+utils.lerp(a, b, t) -> number
+utils.lerp_angle(a, b, t) -> number
+utils.normalize_angles(pitch, yaw, roll) -> number pitch
+utils.calc_angle(x1, y1, z1, x2, y2, z2) -> number pitch
+utils.angle_to_vector(pitch, yaw) -> number x
+utils.get_fov(view_pitch, view_yaw, view_roll, aim_pitch, aim_yaw, aim_roll) -> number
+utils.dist_to(x1, y1, z1, x2, y2, z2) -> number
+utils.dist_to_2d(x1, y1, x2, y2) -> number
+utils.rad_to_deg(radians) -> number
+utils.deg_to_rad(degrees) -> number
+utils.unix_time() -> number
+utils.get_time() -> local_time
+utils.new_timer(seconds, fn) -> timer
+utils.run_delayed(seconds, fn)
+timer:start()
+timer:stop()
+timer:set_delay(seconds)
+timer:is_active() -> boolean
+timer:run_once()
+timer:remove()
+database
+
+Ask
+
+Copy
+database.save(name, value) -> boolean ok
+database.load(name) -> any|nil
+database.exists(name) -> boolean
+Register with client.set_callback(name, fn); game events with client.add_event_callback(event_name, fn) (see events). Both answer a Subscription: :remove() takes it back.
+
+
+Ask
+
+Copy
+local sub = client.set_callback("on_paint", function() end)
+sub:remove()
+Several callbacks may be registered for one name; all run, in order. A callback that raises an error is reported (file, line, stack) and removed; the script keeps running.
+
+The list
+Search
+Name
+Arguments
+When
+Use for
+on_paint
+
+every frame, game thread
+
+drawing: render.*, cache ESP
+
+on_present
+
+every frame, before on_paint; utils timers tick just before it
+
+per-frame logic before drawing
+
+on_imgui
+
+every frame, render thread, inside ImGui's frame
+
+imgui.* windows (they work here only)
+
+on_createmove_start
+
+each new user command, before the cheat's own command features
+
+read the command as the player made it
+
+on_createmove_end
+
+each new user command, after them
+
+movement, buttons, final cmd edits
+
+on_frame_stage
+
+stage
+
+every frame stage; compare with frame_stage.*
+
+logic tied to a stage
+
+on_map_load
+
+map_name
+
+a map was entered
+
+reset per-map state
+
+on_map_shutdown
+
+the map was left
+
+clear caches
+
+on_footstep
+
+event
+
+a footstep heard (the local player's own; another player's are not heard yet)
+
+step markers
+
+on_unload
+
+the script is unloaded or reloaded
+
+free what it holds
+
+Each name also works without on_: paint, present, imgui, createmove_start, createmove_end, frame_stage, map_load, map_shutdown, footstep, unload.
+
+on_chams and on_override_view are not in this version: registering them logs a warning and answers nil.
+
+on_frame_stage
+stage is the game's frame stage:
+
+
+Ask
+
+Copy
+client.set_callback("on_frame_stage", function(stage)
+    if stage ~= frame_stage.RENDER_END then return end
+    panorama.run_script("JsLeftColumn", "$.GetContextPanel().SetHasClass('hidden', true);")
+end)
+The values are on the Types page (frame_stage).
+
+on_map_load / on_map_shutdown
+
+Ask
+
+Copy
+local per_map = {}
+client.set_callback("on_map_load", function(map_name)
+    print("entered " .. map_name)     -- "de_mirage"
+    per_map = {}
+end)
+client.set_callback("on_map_shutdown", function()
+    per_map = {}
+end)
+on_footstep
+
+Ask
+
+Copy
+client.set_callback("on_footstep", function(event)
+    -- event.player, event.position (vec3), event.kind ("step" | "land" | "other"), event.sound, event.time
+    print(event.kind .. " " .. event.sound)
+end)
+Game events
+Separate from set_callback. The handler receives a GameEvent, valid only during the call:
+
+
+Ask
+
+Copy
+client.add_event_callback("player_death", function(e)
+    local victim = e:get_pawn("userid")
+    print((victim and victim:get_name() or "?") .. " died to " .. e:get_string("weapon"))
+end)
 ================================================================================
